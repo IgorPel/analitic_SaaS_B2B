@@ -7,7 +7,7 @@ import BarChartWidget from './BarChartWidget';
 
 export default function BasicChart({
   data,
-  chart,
+  chart = {},
   func,
   subtitle,
   onDelete,
@@ -48,18 +48,20 @@ export default function BasicChart({
     window.addEventListener('mouseup', onMouseUp);
   };
 
+  const chartType = String(chart?.type || '').toLowerCase();
+
   const renderChart = () => {
-    switch (chart.type) {
-      case 'Line':
+    switch (chartType) {
+      case 'line':
         return <LineChartWidget data={data} chart_data={chart} />;
-      case 'Pie':
+      case 'pie':
         return <PieChartWidget data={data} chart_data={chart} />;
-      case 'Table':
+      case 'table':
         return <TableChartWidget data={data} chart_data={chart} />;
-      case 'Bar':
+      case 'bar':
         return <BarChartWidget data={data} chart_data={chart} />;
       default:
-        return <p style={{ textAlign: 'center', marginTop: '2rem' }}>Невідомий тип: {chart.type}</p>;
+        return <p style={{ textAlign: 'center', marginTop: '2rem' }}>Невідомий тип: {chart?.type || 'не вказано'}</p>;
     }
   };
 
@@ -234,7 +236,7 @@ export default function BasicChart({
           width: '100%',
           height: currentHeight,
           position: 'relative',
-          overflowY: chart.type === 'Table' ? 'auto' : 'hidden',
+          overflowY: chartType === 'table' ? 'auto' : 'hidden',
           overflowX: 'hidden',
           scrollbarWidth: 'thin',
           transition: isDragging ? 'none' : 'height 0.2s ease',

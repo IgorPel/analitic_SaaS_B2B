@@ -208,7 +208,7 @@ export default function DashboardWidget({
     <div style={wrapperStyle}>
       <BasicChart
         data={data}
-        chart={widget.chart}
+        chart={widget.chart || widget.char || {}}
         func={anal_func}
         subtitle={formatPeriod(period)}
         chartHeight={effectiveHeight}

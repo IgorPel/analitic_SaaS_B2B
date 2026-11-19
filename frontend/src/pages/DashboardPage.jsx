@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import apiClient from '../api/axios';
 import { Link } from 'react-router-dom';
 import DashboardWidget from '../components/dashboard/DashboardWidget';
+import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
+import { ISSUES_CHANGED_EVENT } from '../components/issues/issuesApi';
 
 const STORAGE_KEY = 'dashboard_scale_settings_v1';
 
@@ -44,6 +46,14 @@ export default function DashboardPage() {
     const handleResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const [dataVersion, setDataVersion] = useState(0);
+
+  useEffect(() => {
+    const handleIssuesChanged = () => setDataVersion((v) => v + 1);
+    window.addEventListener(ISSUES_CHANGED_EVENT, handleIssuesChanged);
+    return () => window.removeEventListener(ISSUES_CHANGED_EVENT, handleIssuesChanged);
   }, []);
 
   useEffect(() => {
@@ -373,6 +383,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <ImportIssuesPanel variant="banner" />
+
       {preferences.length === 0 ? (
         <div
           style={{
@@ -418,7 +430,7 @@ export default function DashboardPage() {
         >
           {preferences.map((widget, index) => (
             <DashboardWidget
-              key={widget.id || index}
+              key={`${widget.id || index}-${dataVersion}`}
               widget={widget}
               baseHeight={baseHeight}
               onDelete={handleDeleteWidget}

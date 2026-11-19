@@ -1,14 +1,26 @@
+from datetime import datetime
 from decimal import Decimal
 from itertools import islice
-
-from celery import shared_task
-from click.core import batch
-
-from .models import ImportTask, Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
 import csv
 import os
-from django.utils.dateparse import parse_datetime
+
+from celery import shared_task
+from django.core.cache import cache
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+
+from .models import ImportTask, Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
+
+
+def _parse_order_datetime(raw_date):
+    raw_str = str(raw_date).strip()
+    dt = parse_datetime(raw_str)
+    if not dt:
+        d = parse_date(raw_str)
+        dt = datetime.combine(d, datetime.min.time()) if d else timezone.now()
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt)
+    return dt
 
 
 def build_catogory_map(company_id):
@@ -34,7 +46,7 @@ def build_catogory_map(company_id):
 
 
 @shared_task(bind=True)
-def process_warehouse_data(self, file_path, store_id, company_id):
+def process_warehouse_data(self, file_path, store_id, company_id, origin_file_name):
 
     company = Company.objects.filter(id=company_id).first()
     if not company:
@@ -150,6 +162,7 @@ def process_warehouse_data(self, file_path, store_id, company_id):
         if through_objects_to_create:
             ProductCategoryThrough.objects.bulk_create(through_objects_to_create)
 
+    cache.clear()
     return {
 
         "info": {
@@ -221,13 +234,13 @@ class TaskSalesUpload():
                     'status': row['status'].strip().upper()
                 }
             else:
-                if row['customer_email'] != self.unique_orders_in_batch[order_id]['customer_email']:
+                if row['customer_email'].strip() != self.unique_orders_in_batch[order_id]['customer_email']:
                     self.ImportIssues('CUSTOMER_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
-                if row['status'] != self.unique_orders_in_batch[order_id]['status']:
+                if row['status'].strip().upper() != self.unique_orders_in_batch[order_id]['status']:
                     self.ImportIssues('STATUS_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
-                if row['order_date'] != str(self.unique_orders_in_batch[order_id]['date']):
+                if row['order_date'].strip() != str(self.unique_orders_in_batch[order_id]['date']).strip():
                     self.ImportIssues('DATE_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
 
@@ -235,7 +248,7 @@ class TaskSalesUpload():
 
 
     def process_customers(self):
-        existing_customers = Customer.objects.filter(email__in=self.unique_emails_in_batch)
+        existing_customers = Customer.objects.filter(company=self.company, email__in=self.unique_emails_in_batch)
         for c in existing_customers:
             self.customers_map[c.email] = c
 
@@ -287,7 +300,10 @@ class TaskSalesUpload():
 
     def process_orders(self):
         self.orders_map = {}
-        existing_orders = Order.objects.filter(order_id__in=self.unique_orders_in_batch.keys())
+        existing_orders = Order.objects.filter(
+            store=self.store,
+            order_id__in=self.unique_orders_in_batch.keys()
+        ).select_related('customer')
         for o in existing_orders:
             self.orders_map[o.order_id] = o
 
@@ -296,21 +312,9 @@ class TaskSalesUpload():
 
         for order_id, order_data in self.unique_orders_in_batch.items():
             current_batch_sum = self.total_cost_order[order_id]
+            dt = _parse_order_datetime(order_data['date'])
             if order_id not in self.orders_map:
                 customer_obj = self.customers_map[order_data['customer_email']]
-
-
-                from django.utils.dateparse import parse_date
-                from datetime import datetime
-
-                raw_date = order_data['date']
-                dt = parse_datetime(raw_date)
-                if not dt:
-                    d = parse_date(raw_date)
-                    dt = datetime.combine(d, datetime.min.time()) if d else timezone.now()
-
-                if timezone.is_naive(dt):
-                    dt = timezone.make_aware(dt)
 
                 orders_to_create.append(
                     Order(
@@ -325,19 +329,29 @@ class TaskSalesUpload():
             else:
                 existing_order = self.orders_map[order_id]
 
-
-                if order_data['customer_email'] != self.orders_map[order_id].customer.email:
-                    row_number, row = next(((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['customer_email'] == order_data['customer_email']), (-1, None))
+                if order_data['customer_email'] != existing_order.customer.email:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['customer_email'].strip() == order_data['customer_email']),
+                        (-1, None)
+                    )
                     self.ImportIssues('CUSTOMER_MISMATCH', order_id, row_number, row)
 
-                if self.Order_Status.get(order_data['status']) != self.orders_map[order_id].status:
-                    row_number, row = next(((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['status'] == order_data['status']), (-1, None))
+                if self.Order_Status.get(order_data['status']) != existing_order.status:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['status'].strip().upper() == order_data['status']),
+                        (-1, None)
+                    )
                     self.ImportIssues('STATUS_MISMATCH', order_id, row_number, row)
 
-                if order_data['date'] != str(self.orders_map[order_id].order_date):
-                    row_number, row = next(((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['status'] == order_data['status']), (-1, None))
+                if dt != existing_order.order_date:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['order_date'].strip() == str(order_data['date']).strip()),
+                        (-1, None)
+                    )
                     self.ImportIssues('DATE_MISMATCH', order_id, row_number, row)
-
 
                 existing_order.total_price += current_batch_sum
                 orders_to_update.append(existing_order)
@@ -450,6 +464,7 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
                 total_issues_found += res
 
                 rows_processed += len(batch)
+                smgads.rows_processed = rows_processed
 
                 try:
                     self.update_state(
@@ -480,6 +495,7 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
 
     import_task.status = ImportTask.Status.SUCCESS if total_issues_found == 0 else ImportTask.Status.COMPLETED_WITH_WARNINGS
     import_task.save()
+    cache.clear()
     return {
         "status": "success",
         "processed_rows": rows_processed,

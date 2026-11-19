@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import apiClient from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { clearDataRangeCache } from '../components/dashboard/dateRange';
+import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
+import { notifyIssuesChanged } from '../components/issues/issuesApi';
 
 export default function UploadPage({type}) {
   const { user } = useAuth();
@@ -13,7 +16,6 @@ export default function UploadPage({type}) {
   const [progress, setProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [stores, setStores] = useState([]);
-  const [issues, setIssues] = useState([]);
   const url = type === 'sales' ? '/upload-sales-data/' : '/upload-store-data/';
 
   useEffect(() => {
@@ -47,20 +49,8 @@ export default function UploadPage({type}) {
           setStatus('SUCCESS');
           setProgress(100);
           clearInterval(interval);
-
-          try {
-
-             const issuesResponse = await apiClient.get('/task-issues/', {
-                 params: { tasks_id: taskId }
-             });
-
-             if (issuesResponse.data && issuesResponse.data.length > 0) {
-                 setIssues(issuesResponse.data);
-             }
-          } catch (err) {
-             console.error("Не вдалося завантажити лог помилок:", err);
-          }
-
+          clearDataRangeCache();
+          notifyIssuesChanged();
         } else if (taskData.status === 'FAILURE') {
           setStatus('ERROR');
           setErrorMessage(taskData.result || 'Помилка обробки файлу на сервері');
@@ -117,7 +107,7 @@ export default function UploadPage({type}) {
   };
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '600px', margin: '0 auto' }}>
+    <div style={{ padding: '2rem', maxWidth: '860px', margin: '0 auto' }}>
       <h2>Завантаження даних продажів (CSV)</h2>
 
       <div style={{ marginBottom: '1.5rem' }}>
@@ -198,39 +188,7 @@ export default function UploadPage({type}) {
             ✅ Файл успішно оброблено! Дані готові для аналітики.
           </p>
 
-          {issues.length > 0 && (
-            <div style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: '8px', padding: '1.5rem' }}>
-              <h4 style={{ color: '#b45309', marginTop: 0, marginBottom: '0.5rem', display: 'flex', alignItems: 'center' }}>
-                ⚠️ Увага: Знайдено розбіжності ({issues.length})
-              </h4>
-              <p style={{ fontSize: '0.9rem', color: '#92400e', marginBottom: '1rem', marginTop: 0 }}>
-                Деякі рядки були оброблені з попередженнями. Перевірте їх нижче:
-              </p>
-
-              <div style={{
-                maxHeight: '250px',
-                overflowY: 'auto',
-                background: '#fff',
-                border: '1px solid #fcd34d',
-                borderRadius: '6px',
-                padding: '0.5rem'
-              }}>
-                {issues.map((issue, idx) => (
-                  <div key={idx} style={{
-                    padding: '0.5rem',
-                    borderBottom: idx !== issues.length - 1 ? '1px solid #fef3c7' : 'none',
-                    fontSize: '0.85rem',
-                    color: '#374151'
-                  }}>
-                    <span style={{ color: '#dc2626', fontWeight: 'bold', marginRight: '0.5rem' }}>
-                      Рядок {issue.row_number}:
-                    </span>
-                    {issue.description}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {taskId && <ImportIssuesPanel tasksId={[taskId]} title="Знайдено розбіжності" />}
         </div>
       )}
 
