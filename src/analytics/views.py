@@ -10,7 +10,7 @@ import uuid
 import os
 from django.conf import settings
 from celery.result import AsyncResult
-from .serializers import FileUploadSerializer, AnalyticsSerializer, IssuesSerializer, RegisterSerializer, ResolveIssueSerializer, UserProfileSerializer
+from .serializers import FileUploadSerializer, AnalyticsSerializer, IssuesSerializer, IssueObjectDetailSerializer, RegisterSerializer, ResolveIssueSerializer, UserProfileSerializer
 from .models import *
 from .analytic_func import *
 from django.core.cache import cache
@@ -56,11 +56,21 @@ class AnalyzeBasic(APIView):
         )
         serializer.is_valid(raise_exception=True)
 
+        company = request.user.companies.first()
+        validated = dict(serializer.validated_data)
+        if not validated.get('stores_id'):
+            if not company:
+                return Response({"data": [], "message": "Result"}, status=status.HTTP_200_OK)
+            company_stores = list(Store.objects.filter(company=company).values_list('id', flat=True))
+            if not company_stores:
+                return Response({"data": [], "message": "Result"}, status=status.HTTP_200_OK)
+            validated['stores_id'] = company_stores
+
         result = fetch_with_cache(
-             AnalyticClass=self._analyzing_class,
-             prefix=f'analytics:{self._analyzing_class.__name__}',
-             **serializer.validated_data
-         )
+            AnalyticClass=self._analyzing_class,
+            prefix=f"analytics:{company.id if company else 'none'}:{self._analyzing_class.__name__}",
+            **validated
+        )
 
         return Response({
             "data": result,
@@ -307,13 +317,44 @@ class TaskIssuesAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        tasks_id = request.query_params.getlist('tasks_id')
-        serializer = IssuesSerializer(
-            request.user,
-            data={'tasks_id': tasks_id} if tasks_id else {}
-        )
+        params = {
+            'tasks_id': request.query_params.getlist('tasks_id'),
+            'search': request.query_params.get('search', ''),
+            'entity_type': request.query_params.get('entity_type', ''),
+            'issue_type': request.query_params.get('issue_type', ''),
+            'page': request.query_params.get('page', 1),
+            'page_size': request.query_params.get('page_size', 25),
+        }
+        if not params['tasks_id']:
+            params.pop('tasks_id')
+        if not params['entity_type']:
+            params.pop('entity_type')
+
+        serializer = IssuesSerializer(request.user, data=params)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.data['issues'])
+
+
+class IssueObjectDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        company = request.user.companies.first()
+        params = {
+            'entity_type': request.query_params.get('entity_type'),
+            'store_id': request.query_params.get('store_id'),
+            'object_id': request.query_params.get('object_id'),
+        }
+        tasks_id = request.query_params.getlist('tasks_id')
+        if tasks_id:
+            params['tasks_id'] = tasks_id
+
+        serializer = IssueObjectDetailSerializer(data=params)
+        serializer.is_valid(raise_exception=True)
+        detail = serializer.build_detail(company)
+        if detail is None:
+            return Response({"error": "Issues not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(detail)
 
 
 class IssueDetailAPIView(APIView):
@@ -322,7 +363,7 @@ class IssueDetailAPIView(APIView):
     def get(self, request, issue_id):
         company = request.user.companies.first()
         try:
-            issue = ImportIssue.objects.get(id=issue_id, company=company)
+            issue = ImportIssue.objects.get(id=issue_id, task__company=company)
         except ImportIssue.DoesNotExist:
             return Response({"error": "Issue not found."}, status=status.HTTP_404_NOT_FOUND)
 
