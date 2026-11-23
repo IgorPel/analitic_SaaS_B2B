@@ -24,6 +24,7 @@ def get_default_dashboard_preferences():
             "func": "ltv",
             "para": {
                 "date_range": "all_time",
+                "unique_dates": True,
                 "group_and_limit": {
                     'group_by': {
                         'customer': 'F',
@@ -34,9 +35,35 @@ def get_default_dashboard_preferences():
                 }
             },
             "chart": {
-                'type': "Line",
-                'x_axis': "customer",
-                'lines': [],
+                "per": {
+                    "revenue": {
+                        "radius": [4, 4, 0, 0],
+                        "barSize": 35,
+                        "xAxisId": True,
+                        "nameSuffix": "Revenue",
+                        "fillOpacity": 1
+                    },
+                    "cm_revenue": {
+                        "radius": [4, 4, 0, 0],
+                        "barSize": 35,
+                        "xAxisId": True,
+                        "nameSuffix": "CM Revenue",
+                        "fillOpacity": 0.25
+                    }
+                },
+                "type": "Bar",
+            "x_axis": {
+                "x_axis": "date",
+                "x_axidx": {
+                "revenue": {
+                    "stroke": "#64748b",
+                    "orientation": "bottom"
+                },
+                "cm_revenue": {}
+                }
+            },
+            "y_axis": "revenue",
+            "multiple": True
             },
             "stores": []
         },
@@ -47,7 +74,9 @@ def get_default_dashboard_preferences():
                      "limits": 5},
             "chart": {
                 'type': "Pie",
-                'x_axis': "category",
+                "x_axis": {
+                    "x_axis": "category_name"
+                },
                 'y_axis': "sales"
             },
             "stores": []
