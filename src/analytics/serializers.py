@@ -176,10 +176,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return [{"id": str(s.id), "name": s.name} for s in stores]
 
 
-ENTITY_LABELS = {
-    'ORDER': 'Замовлення',
-    'PRODUCT': 'Товар',
-}
 
 ORDER_STATUS_LABELS = {
     Order.Status.COMPLETED: 'Завершено',
@@ -187,11 +183,7 @@ ORDER_STATUS_LABELS = {
     Order.Status.RETURNED: 'Повернено',
 }
 
-RAW_STATUS_MAP = {
-    'COMPLETED': Order.Status.COMPLETED,
-    'CANCELED': Order.Status.CANCELED,
-    'RETURNED': Order.Status.RETURNED,
-}
+
 
 ISSUE_TYPE_META = {
     'CUSTOMER_MISMATCH': {'label': 'Різні email клієнта', 'entity_type': 'ORDER'},
@@ -202,6 +194,13 @@ ISSUE_TYPE_META = {
 
 
 def _normalize_status(value):
+
+    RAW_STATUS_MAP = {
+        'COMPLETED': Order.Status.COMPLETED,
+        'CANCELED': Order.Status.CANCELED,
+        'RETURNED': Order.Status.RETURNED,
+    }
+
     if value is None:
         return ''
     upper = str(value).strip().upper()
@@ -342,6 +341,12 @@ class IssuesSerializer(serializers.Serializer):
         ).order_by('id')
 
         grouped_objects = {}
+
+        ENTITY_LABELS = {
+            'ORDER': 'Замовлення',
+            'PRODUCT': 'Товар',
+        }
+
         for issue in rows_qs:
             obj_id = issue['object_id']
             store_id = issue['task__store_id']
