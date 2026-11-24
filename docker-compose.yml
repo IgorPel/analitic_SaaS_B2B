@@ -61,6 +61,7 @@ services:
       - /app/node_modules
     environment:
       - VITE_API_URL=http://localhost:8000
+      - VITE_ENABLE_CACHE=${ENABLE_CACHE:-True}
       - CHOKIDAR_USEPOLLING=true
     depends_on:
       - backend

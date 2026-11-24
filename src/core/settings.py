@@ -13,12 +13,21 @@ DEBUG = True
 
 ALLOWED_HOSTS = ['*']
 
-CACHES = {
-    "default": {
-        "BACKEND": 'django.core.cache.backends.redis.RedisCache',
-        "LOCATION": os.environ.get("CACHES", 'redis://redis:6379/1'),
+ENABLE_CACHE = os.environ.get("ENABLE_CACHE", "True").lower() in ("1", "true", "yes")
+
+if ENABLE_CACHE:
+    CACHES = {
+        "default": {
+            "BACKEND": 'django.core.cache.backends.redis.RedisCache',
+            "LOCATION": os.environ.get("CACHES", 'redis://redis:6379/1'),
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": 'django.core.cache.backends.dummy.DummyCache',
+        }
+    }
 
 
 INSTALLED_APPS = [

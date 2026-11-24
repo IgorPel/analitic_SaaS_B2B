@@ -23,15 +23,15 @@ def get_default_dashboard_preferences():
             "id": str(uuid.uuid4()),
             "func": "ltv",
             "para": {
-                "date_range": "all_time",
+                "date_range": "latest_7_days",
                 "unique_dates": True,
                 "group_and_limit": {
                     'group_by': {
                         'customer': 'F',
-                        'cummulative_revenue': 'F'
+                        'total_price': 'SUM'
                     },
                     'limit': 5,
-                    'order_by': ['customer']
+                    'order_by': ['-total_price']
                 }
             },
             "chart": {
