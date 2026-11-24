@@ -11,6 +11,9 @@ export const DATE_RANGE_OPTIONS = [
 ];
 
 const RANGE_CACHE_TTL_MS = 60 * 1000;
+const CACHE_ENABLED = !['0', 'false', 'no'].includes(
+  String(import.meta.env.VITE_ENABLE_CACHE ?? 'true').trim().toLowerCase()
+);
 const dataRangeCache = new Map();
 
 export function toISODate(date) {
@@ -40,9 +43,11 @@ export function clearDataRangeCache() {
 
 export function fetchDataRange(stores = []) {
   const key = [...stores].sort().join(',');
-  const cached = dataRangeCache.get(key);
-  if (cached && Date.now() - cached.time < RANGE_CACHE_TTL_MS) {
-    return cached.promise;
+  if (CACHE_ENABLED) {
+    const cached = dataRangeCache.get(key);
+    if (cached && Date.now() - cached.time < RANGE_CACHE_TTL_MS) {
+      return cached.promise;
+    }
   }
 
   const params = new URLSearchParams();
@@ -56,7 +61,9 @@ export function fetchDataRange(stores = []) {
       throw err;
     });
 
-  dataRangeCache.set(key, { promise, time: Date.now() });
+  if (CACHE_ENABLED) {
+    dataRangeCache.set(key, { promise, time: Date.now() });
+  }
   return promise;
 }
 
