@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, useEffect } from 'react';
 import apiClient from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { clearDataRangeCache } from '../components/dashboard/dateRange';
@@ -8,33 +7,43 @@ import { notifyIssuesChanged } from '../components/issues/issuesApi';
 
 export default function UploadPage({type}) {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
 
   const [file, setFile] = useState(null);
-  const [store, setStore] = useState(null);
+  const [store, setStore] = useState('');
   const [taskId, setTaskId] = useState(null);
 
   const [status, setStatus] = useState('IDLE');
   const [progress, setProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [stores, setStores] = useState([]);
-  const [issues, setIssues] = useState([]);
   const url = type === 'sales' ? '/upload-sales-data/' : '/upload-store-data/';
 
-  const { data: profile } = useQuery({
-    queryKey: ['userProfile'],
-    queryFn: () => apiClient.get('/auth/me/').then((res) => res.data),
-    enabled: !user?.stores,
-  });
+  useEffect(() => {
+    if (user?.stores) {
+      setStores(user.stores);
+      if (user.stores.length > 0 && !store) {
+        setStore(user.stores[0].name);
+      }
+    } else {
+      apiClient.get('/auth/me/')
+        .then((res) => {
+          const fetchedStores = res.data.stores || [];
+          setStores(fetchedStores);
+          if (fetchedStores.length > 0 && !store) {
+            setStore(fetchedStores[0].name);
+          }
+        })
+        .catch((err) => console.error("Помилка завантаження магазинів:", err));
+    }
+  }, [user]);
 
-  const stores = user?.stores || profile?.stores || [];
-  const currentStore = store ?? stores[0]?.name ?? '';
+  useEffect(() => {
+    if (!taskId || status !== 'PROCESSING') return;
 
-  const taskQuery = useQuery({
-    queryKey: ['taskStatus', taskId],
-    queryFn: async () => {
-      const response = await apiClient.get(`/check-status/${taskId}/`);
-      const taskData = response.data;
+    const interval = setInterval(async () => {
+      try {
+        const response = await apiClient.get(`/check-status/${taskId}/`);
+        const taskData = response.data;
 
         if (taskData.status === 'SUCCESS') {
           setStatus('SUCCESS');
@@ -61,20 +70,19 @@ export default function UploadPage({type}) {
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0]);
-      setTaskId(null);
       setStatus('IDLE');
-      setUploadError('');
+      setProgress(0);
+      setErrorMessage('');
     }
   };
 
   const handleUpload = async () => {
-    if (!file || !currentStore) return;
+    if (!file || !store) return;
 
     setStatus('UPLOADING');
-    setUploadError('');
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('store_name', currentStore);
+    formData.append('store_name', store);
 
     try {
 
@@ -85,11 +93,12 @@ export default function UploadPage({type}) {
       if (response.data.task_id) {
         setTaskId(response.data.task_id);
         setStatus('PROCESSING');
+        setProgress(15);
       }
     } catch (err) {
       console.error(err);
       setStatus('ERROR');
-      setUploadError(
+      setErrorMessage(
         err.response?.data?.file?.[0] ||
         err.response?.data?.store_id?.[0] ||
         'Помилка завантаження файлу'
@@ -109,9 +118,9 @@ export default function UploadPage({type}) {
           type="text"
           list="store-options"
           placeholder="Введіть назву або оберіть зі списку"
-          value={currentStore}
+          value={store || ''}
           onChange={(e) => setStore(e.target.value)}
-          disabled={effectiveStatus === 'UPLOADING' || effectiveStatus === 'PROCESSING'}
+          disabled={status === 'UPLOADING' || status === 'PROCESSING'}
           style={{
             width: '100%',
             padding: '0.6rem',
@@ -136,13 +145,13 @@ export default function UploadPage({type}) {
           type="file"
           accept=".csv"
           onChange={handleFileChange}
-          disabled={effectiveStatus === 'UPLOADING' || effectiveStatus === 'PROCESSING'}
+          disabled={status === 'UPLOADING' || status === 'PROCESSING'}
         />
       </div>
 
       <button
         onClick={handleUpload}
-        disabled={!file || !currentStore || effectiveStatus === 'UPLOADING' || effectiveStatus === 'PROCESSING'}
+        disabled={!file || !store || status === 'UPLOADING' || status === 'PROCESSING'}
         style={{
           padding: '0.6rem 1.2rem',
           cursor: 'pointer',
@@ -153,10 +162,10 @@ export default function UploadPage({type}) {
           fontWeight: 'bold',
         }}
       >
-        {effectiveStatus === 'UPLOADING' ? 'Відправка...' : 'Завантажити CSV'}
+        {status === 'UPLOADING' ? 'Відправка...' : 'Завантажити CSV'}
       </button>
 
-      {effectiveStatus === 'PROCESSING' && (
+      {status === 'PROCESSING' && (
         <div style={{ marginTop: '1.5rem' }}>
           <p>Обробка в базі даних Celery... {progress}%</p>
           <div style={{ width: '100%', background: '#eee', height: '20px', borderRadius: '4px' }}>
@@ -173,7 +182,7 @@ export default function UploadPage({type}) {
         </div>
       )}
 
-      {effectiveStatus === 'SUCCESS' && (
+      {status === 'SUCCESS' && (
         <div style={{ marginTop: '1.5rem' }}>
           <p style={{ color: 'green', fontWeight: 'bold', marginBottom: '1rem' }}>
             ✅ Файл успішно оброблено! Дані готові для аналітики.
@@ -183,7 +192,7 @@ export default function UploadPage({type}) {
         </div>
       )}
 
-      {effectiveStatus === 'ERROR' && (
+      {status === 'ERROR' && (
         <p style={{ color: 'red', marginTop: '1.5rem', fontWeight: 'bold' }}>
           ❌ {errorMessage}
         </p>
