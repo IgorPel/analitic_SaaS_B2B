@@ -16,3 +16,4 @@ django-extensions
 djangorestframework
 django-cors-headers
 djangorestframework-simplejwt
+django-debug-toolbar

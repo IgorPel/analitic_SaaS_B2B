@@ -1,5 +1,7 @@
 from pathlib import Path
+import importlib.util
 import os
+import sys
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -9,16 +11,39 @@ MEDIA_ROOT = BASE_DIR / 'media'
 SECRET_KEY = os.environ.get("SECRET_KEY", "default-dev-key")
 
 
-DEBUG = True
+DEBUG = True if os.environ.get("DEBUG", "True") == "True" else False
+TESTING = 'test' in sys.argv
+IS_CELERY = any('celery' in arg.lower() for arg in sys.argv)
+ENABLE_DEBUG_TOOLBAR = (
+    DEBUG
+    and not TESTING
+    and not IS_CELERY
+    and importlib.util.find_spec("debug_toolbar") is not None
+)
 
 ALLOWED_HOSTS = ['*']
 
-CACHES = {
-    "default": {
-        "BACKEND": 'django.core.cache.backends.redis.RedisCache',
-        "LOCATION": os.environ.get("CACHES", 'redis://redis:6379/1'),
+CACHE_ENABLE = os.environ.get("CACHE_ENABLE", "True").strip().lower() in ("1", "true", "yes")
+
+if CACHE_ENABLE:
+    CACHES = {
+        "default": {
+            "BACKEND": 'django.core.cache.backends.redis.RedisCache',
+            "LOCATION": os.environ.get("CACHES", 'redis://redis:6379/1'),
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": 'django.core.cache.backends.dummy.DummyCache',
+        }
+    }
+
+
+INTERNAL_IPS = [
+    "127.0.0.1",
+    "localhost",
+]
 
 
 INSTALLED_APPS = [
@@ -28,6 +53,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    *( ['debug_toolbar'] if ENABLE_DEBUG_TOOLBAR else [] ),
     'django.contrib.sites',
     'src.analytics.apps.AnalyticsConfig',
     'django_extensions',
@@ -41,11 +67,17 @@ MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
+    *( ['debug_toolbar.middleware.DebugToolbarMiddleware'] if ENABLE_DEBUG_TOOLBAR else [] ),
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+
+DEBUG_TOOLBAR_CONFIG = {
+    "SHOW_TOOLBAR_CALLBACK": 
+        "debug_toolbar.middleware.show_toolbar_with_docker",
+}
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
@@ -136,8 +168,6 @@ SIMPLE_JWT = {
 }
 
 
-import sys
-
-if 'test' in sys.argv:
+if TESTING:
     CELERY_TASK_ALWAYS_EAGER = True
     CELERY_TASK_EAGER_PROPAGATES = True

@@ -12,8 +12,8 @@ def get_default_dashboard_preferences():
             "id": str(uuid.uuid4()),
             "func": "revenue",
             "para": {"date_range": "latest_30_days"},
-            "char": {
-                'type': "line",
+            "chart": {
+                'type': "Line",
                 'x_axis': "date",
                 'y_axis': "revenue"
             },
@@ -34,7 +34,7 @@ def get_default_dashboard_preferences():
                 }
             },
             "chart": {
-                'type': "line",
+                'type': "Line",
                 'x_axis': "customer",
                 'lines': [],
             },
@@ -46,7 +46,7 @@ def get_default_dashboard_preferences():
             "para": {"date_range": "latest_30_days",
                      "limits": 5},
             "chart": {
-                'type': "pie",
+                'type': "Pie",
                 'x_axis': "category",
                 'y_axis': "sales"
             },
