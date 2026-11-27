@@ -134,11 +134,8 @@ class BasicAnalytics(ABC):
         for row in raw_data:
             formulated_row = {}
             if multiple is not None:
-
                 key_name = multiple[1]
                 raw_graph_val = row.get(key_name) if isinstance(row, dict) else getattr(row, key_name, None)
-
-
                 formatted_graph_val = multiple[2](key_name, raw_graph_val) if multiple[2] else str(raw_graph_val)
             else:
                 formatted_graph_val = None
@@ -265,6 +262,8 @@ class BasicAnalytics(ABC):
 
 
             formatter_func = getattr(self, '_format_graph_key', lambda k, v: str(v))
+
+            #   
 
             for graph, rows in grouped_data.items():
                 to_add = self.formulating_raw(rows, format_map, (x_axis, graphs, formatter_func))
@@ -401,14 +400,23 @@ class LTV(BasicAnalytics):
     _graphs = 'customer'
     _x_axis = 'days'
 
+    __customer_cache = {}
+
+    def formulating(self, format_map=None, graphs=None, x_axis=None, **kwards):
+        if not self._result.exists() and not self._listed_result:
+            return []
+
+        unique_customers = {row['customer'] for row in self._listed_result} if self._listed_result else {row.customer for row in self._result}
+        self.__customer_cache = {customer.id: customer.email for customer in Customer.objects.filter(id__in=unique_customers).only('email')}
+        return super().formulating(format_map=format_map, graphs=graphs, x_axis=x_axis, **kwards)
+
     def _format_graph_key(self, key: str, value):
         if value is None:
             return "Unknown"
 
 
         if key == 'customer':
-            customer = Customer.objects.filter(id=value).first()
-            return customer.email if customer else "Unknown_Customer"
+            return self.__customer_cache.get(value, "Unknown_Customer")
 
 
         return str(value)
@@ -437,7 +445,6 @@ class LTV(BasicAnalytics):
     def func(self, **kwards)  -> QuerySet:
 
         if self._extra_params.get('unique_dates', False):
-
             win_expr = NestedSum(Sum('total_price'))
             dates = 'days'
         else:
