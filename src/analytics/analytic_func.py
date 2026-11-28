@@ -100,6 +100,7 @@ class BasicAnalytics(ABC):
 
 
     def __init__(self, **kwards):
+        self._company = kwards.pop('company', None)
         self.stores = kwards.pop('stores_id', None)
         self.statuses = kwards.pop('statuses', None)
         self.start_date = kwards.pop('start_date', None)
@@ -217,12 +218,15 @@ class BasicAnalytics(ABC):
 
     def modificator_decorater(func):
         def wrapper(self, *args, **kwards):
-
-
-            self._result = self._table.filter(company=self._company) if self._company else None 
-
-            if self._result is not None:
-                raise ValueError("The '_company' attribute must be set before calling the 'func' method.")
+            if self._company is not None:
+                if self._table is Order:
+                    self._result = self._table.objects.filter(store__company=self._company)
+                elif self._table is OrderItem:
+                    self._result = self._table.objects.filter(order__store__company=self._company)
+                else:
+                    self._result = self._table.objects.filter(company=self._company)
+            else:
+                self._result = self._table.objects.all()
 
             self._run_methods_by_prefix('_pre_')
 

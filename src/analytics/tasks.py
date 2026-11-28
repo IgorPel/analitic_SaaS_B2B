@@ -1,15 +1,27 @@
+from datetime import datetime
 from decimal import Decimal
 from itertools import islice
-
-from celery import shared_task
-from click.core import batch
-
-from .cache_utils import invalidate_company_cache
-from .models import Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
 import csv
 import os
-from django.utils.dateparse import parse_datetime
+import uuid
+
+from celery import shared_task
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+
+from .cache_utils import invalidate_company_cache
+from .models import ImportTask, Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
+
+
+def _parse_order_datetime(raw_date):
+    raw_str = str(raw_date).strip()
+    dt = parse_datetime(raw_str)
+    if not dt:
+        d = parse_date(raw_str)
+        dt = datetime.combine(d, datetime.min.time()) if d else timezone.now()
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt)
+    return dt
 
 
 def build_catogory_map(company_id):
@@ -35,7 +47,7 @@ def build_catogory_map(company_id):
 
 
 @shared_task(bind=True)
-def process_warehouse_data(self, file_path, store_id, company_id):
+def process_warehouse_data(self, file_path, store_id, company_id, origin_file_name=None):
 
     company = Company.objects.filter(id=company_id).first()
     if not company:
@@ -45,6 +57,13 @@ def process_warehouse_data(self, file_path, store_id, company_id):
 
     if not store:
         return {"status": "error", "message": "Store not found"}
+
+    import_task = ImportTask.objects.create(
+        company=company,
+        store=store,
+        task_id=self.request.id or str(uuid.uuid4()),
+        file_name=origin_file_name or os.path.basename(file_path),
+    )
 
     category_map = build_catogory_map(company_id)
     products = Product.objects.filter(store=store)
@@ -119,8 +138,9 @@ def process_warehouse_data(self, file_path, store_id, company_id):
 
         if os.path.exists(file_path):
             os.remove(file_path)
+        import_task.status = ImportTask.Status.FAILED
+        import_task.save()
         return {
-
             "message": str(e)
         }
     finally:
@@ -151,8 +171,10 @@ def process_warehouse_data(self, file_path, store_id, company_id):
 
         if through_objects_to_create:
             ProductCategoryThrough.objects.bulk_create(through_objects_to_create)
+
+    import_task.status = ImportTask.Status.SUCCESS
+    import_task.save()
     invalidate_company_cache(company.id)
-    
     return {
         "info": {
             "products_created": len(products_to_create),
@@ -164,11 +186,13 @@ def process_warehouse_data(self, file_path, store_id, company_id):
 
 class TaskSalesUpload():
 
-    def __init__(self, company, store, task_id):
+    def __init__(self, company, store, task_id, import_task):
         self.company = company
         self.store = store
         self.task_id = task_id
         self.issues_to_log = []
+        self.import_task = import_task
+
 
         self.uncategorized_category, _ = Category.objects.get_or_create(
                 name="Без категорії (Автоматично)",
@@ -187,26 +211,14 @@ class TaskSalesUpload():
         self.products_map = {p.sku: p for p in Product.objects.filter(store=self.store)}
 
 
-    def ImportIssues(self, ErrorType, context, row):
-        description = None
-        match ErrorType:
-            case 'CUSTOMER_MISMATCH':
-                description = f'Order {context} have more than one customer email.'
-            case 'STATUS_MISMATCH':
-                description = f'Order {context} have different status.'
-            case 'DATE_MISMATCH':
-                description = f'Order {context} have different date.'
-            case 'MISSING_SKU':
-                description = f'SKU \'{context}\' created as draft.'
-
-
+    def ImportIssues(self, ErrorType, context, row_number, row):
         self.issues_to_log.append(
             ImportIssue(
-                company=self.company,
-                task_id=self.task_id,
+                task=self.import_task,
                 type=ErrorType,
-                description=description,
-                row_number=row
+                object_id=context,
+                row_number=row_number,
+                raw_data=row
             )
         )
 
@@ -233,21 +245,21 @@ class TaskSalesUpload():
                     'status': row['status'].strip().upper()
                 }
             else:
-                if row['customer_email'] != self.unique_orders_in_batch[order_id]['customer_email']:
-                    self.ImportIssues('CUSTOMER_MISMATCH', order_id, self.rows_processed + i + 1)
+                if row['customer_email'].strip() != self.unique_orders_in_batch[order_id]['customer_email']:
+                    self.ImportIssues('CUSTOMER_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
-                if row['status'] != self.unique_orders_in_batch[order_id]['status']:
-                    self.ImportIssues('STATUS_MISMATCH', order_id, self.rows_processed + i + 1)
+                if row['status'].strip().upper() != self.unique_orders_in_batch[order_id]['status']:
+                    self.ImportIssues('STATUS_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
-                if row['order_date'] != str(self.unique_orders_in_batch[order_id]['date']):
-                    self.ImportIssues('DATE_MISMATCH', order_id, self.rows_processed + i + 1)
+                if row['order_date'].strip() != str(self.unique_orders_in_batch[order_id]['date']).strip():
+                    self.ImportIssues('DATE_MISMATCH', order_id, self.rows_processed + i + 1, row)
 
 
                 self.total_cost_order[order_id] += item_total
 
 
     def process_customers(self):
-        existing_customers = Customer.objects.filter(email__in=self.unique_emails_in_batch)
+        existing_customers = Customer.objects.filter(company=self.company, email__in=self.unique_emails_in_batch)
         for c in existing_customers:
             self.customers_map[c.email] = c
 
@@ -281,8 +293,8 @@ class TaskSalesUpload():
                 )
             )
 
-            first_row = next(i for i, row in enumerate(self.batch) if row['product_sku'] == sku)  + 1 + self.rows_processed
-            self.ImportIssues('MISSING_SKU', sku, first_row)
+            first_row, row = next(((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['product_sku'] == sku), (-1, None))
+            self.ImportIssues('MISSING_SKU', sku, first_row, row)
 
         if draft_products_to_create:
             Product.objects.bulk_create(draft_products_to_create)
@@ -299,7 +311,10 @@ class TaskSalesUpload():
 
     def process_orders(self):
         self.orders_map = {}
-        existing_orders = Order.objects.filter(order_id__in=self.unique_orders_in_batch.keys())
+        existing_orders = Order.objects.filter(
+            store=self.store,
+            order_id__in=self.unique_orders_in_batch.keys()
+        ).select_related('customer')
         for o in existing_orders:
             self.orders_map[o.order_id] = o
 
@@ -308,21 +323,9 @@ class TaskSalesUpload():
 
         for order_id, order_data in self.unique_orders_in_batch.items():
             current_batch_sum = self.total_cost_order[order_id]
+            dt = _parse_order_datetime(order_data['date'])
             if order_id not in self.orders_map:
                 customer_obj = self.customers_map[order_data['customer_email']]
-
-
-                from django.utils.dateparse import parse_date
-                from datetime import datetime
-
-                raw_date = order_data['date']
-                dt = parse_datetime(raw_date)
-                if not dt:
-                    d = parse_date(raw_date)
-                    dt = datetime.combine(d, datetime.min.time()) if d else timezone.now()
-
-                if timezone.is_naive(dt):
-                    dt = timezone.make_aware(dt)
 
                 orders_to_create.append(
                     Order(
@@ -337,19 +340,29 @@ class TaskSalesUpload():
             else:
                 existing_order = self.orders_map[order_id]
 
+                if order_data['customer_email'] != existing_order.customer.email:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['customer_email'].strip() == order_data['customer_email']),
+                        (-1, None)
+                    )
+                    self.ImportIssues('CUSTOMER_MISMATCH', order_id, row_number, row)
 
-                if order_data['customer_email'] != self.orders_map[order_id].customer.email:
-                    row = next((i + self.rows_processed + 2 for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['customer_email'] == order_data['customer_email']), -1)
-                    self.ImportIssues('CUSTOMER_MISMATCH', order_id, row)
+                if self.Order_Status.get(order_data['status']) != existing_order.status:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['status'].strip().upper() == order_data['status']),
+                        (-1, None)
+                    )
+                    self.ImportIssues('STATUS_MISMATCH', order_id, row_number, row)
 
-                if self.Order_Status.get(order_data['status']) != self.orders_map[order_id].status:
-                    row = next((i + self.rows_processed + 2 for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['status'] == order_data['status']), -1)
-                    self.ImportIssues('STATUS_MISMATCH', order_id, row)
-
-                if order_data['date'] != str(self.orders_map[order_id].order_date):
-                    row = next((i for i, row in enumerate(self.batch) if row['order_id'] == order_id and row['status'] == order_data['status']), -1) + self.rows_processed + 2
-                    self.ImportIssues('DATE_MISMATCH', order_id, row)
-
+                if dt != existing_order.order_date:
+                    row_number, row = next(
+                        ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch)
+                         if row['order_id'].strip() == order_id and row['order_date'].strip() == str(order_data['date']).strip()),
+                        (-1, None)
+                    )
+                    self.ImportIssues('DATE_MISMATCH', order_id, row_number, row)
 
                 existing_order.total_price += current_batch_sum
                 orders_to_update.append(existing_order)
@@ -409,7 +422,7 @@ class TaskSalesUpload():
 
 
 @shared_task(bind=True)
-def process_sales_data(self, file_path, company_id, store_id):
+def process_sales_data(self, file_path, company_id, store_id, origin_file_name=None):
 
     company = Company.objects.filter(id=company_id).first()
     if not company:
@@ -419,7 +432,14 @@ def process_sales_data(self, file_path, company_id, store_id):
     if not store:
         return {"status": "error", "message": "Store not found"}
 
-    smgads = TaskSalesUpload(company, store, self.request.id)
+    import_task = ImportTask.objects.create(
+        company=company,
+        store=store,
+        task_id=self.request.id,
+        file_name=origin_file_name or os.path.basename(file_path),
+    )
+
+    smgads = TaskSalesUpload(company, store, self.request.id, import_task)
 
 
     rows_processed = 0
@@ -431,7 +451,14 @@ def process_sales_data(self, file_path, company_id, store_id):
                row_count = sum(1 for _ in f) - 1
 
         if row_count <= 0:
+            if os.path.exists(file_path):
+                os.remove(file_path)
+            import_task.status = ImportTask.Status.FAILED
+            import_task.save()
             return {"status": "error", "message": "Файл порожній або містить лише заголовки"}
+
+        import_task.total_rows = row_count
+        import_task.save()
 
 
         with open(file_path, mode='r', encoding='utf-8') as file:
@@ -443,13 +470,12 @@ def process_sales_data(self, file_path, company_id, store_id):
                 if not batch:
                     break
 
-
                 res = smgads.process_batch(batch)
-
 
                 total_issues_found += res
 
                 rows_processed += len(batch)
+                smgads.rows_processed = rows_processed
 
                 try:
                     self.update_state(
@@ -470,13 +496,18 @@ def process_sales_data(self, file_path, company_id, store_id):
 
         if os.path.exists(file_path):
             os.remove(file_path)
+
+        import_task.status = ImportTask.Status.FAILED
+        import_task.save()
         return {"status": "error", "message": str(e)}
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
-        
         if rows_processed > 0:
             invalidate_company_cache(company.id)
+
+    import_task.status = ImportTask.Status.SUCCESS if total_issues_found == 0 else ImportTask.Status.COMPLETED_WITH_WARNINGS
+    import_task.save()
     return {
         "status": "success",
         "processed_rows": rows_processed,

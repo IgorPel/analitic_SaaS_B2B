@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/axios';
 import { Link } from 'react-router-dom';
 import DashboardWidget from '../components/dashboard/DashboardWidget';
+import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
 
 const STORAGE_KEY = 'dashboard_scale_settings_v1';
 const PREFERENCES_KEY = ['dashboardPreferences'];
@@ -386,6 +387,8 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      <ImportIssuesPanel variant="banner" />
 
       {preferences.length === 0 ? (
         <div
