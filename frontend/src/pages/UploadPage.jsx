@@ -50,6 +50,7 @@ export default function UploadPage({type}) {
         const issues = await fetchTaskIssues(taskId);
         clearDataRangeCache();
         queryClient.invalidateQueries({ queryKey: ['analytics'] });
+        queryClient.invalidateQueries({ queryKey: ['userProfile'] });
         return { ...taskData, issues };
       }
       return taskData;

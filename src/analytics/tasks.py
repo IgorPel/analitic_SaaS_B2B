@@ -4,6 +4,7 @@ from itertools import islice
 from celery import shared_task
 from click.core import batch
 
+from .cache_utils import invalidate_company_cache
 from .models import Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
 import csv
 import os
@@ -150,9 +151,9 @@ def process_warehouse_data(self, file_path, store_id, company_id):
 
         if through_objects_to_create:
             ProductCategoryThrough.objects.bulk_create(through_objects_to_create)
-
+    invalidate_company_cache(company.id)
+    
     return {
-
         "info": {
             "products_created": len(products_to_create),
             "category_created": len(categores_to_create)
@@ -473,6 +474,9 @@ def process_sales_data(self, file_path, company_id, store_id):
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
+        
+        if rows_processed > 0:
+            invalidate_company_cache(company.id)
     return {
         "status": "success",
         "processed_rows": rows_processed,

@@ -14,6 +14,7 @@ from .models import Company, Customer, ImportIssue, Order, OrderItem, Store, Cat
 from django.utils import timezone
 from datetime import timedelta, time, datetime, timezone
 from .analytic_func import *
+from .cache_utils import get_company_cache_version
 from django.contrib.auth.models import User
 
 
@@ -502,3 +503,71 @@ class DashboardPreferencesAPITest(APITestCase):
         url = reverse('dashboard-preferences-detail', kwargs={'widget_id': "non-existent-id"})
         response = self.client.delete(url)
         self.assertEqual(response.status_code, 404)
+
+
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
+class CacheInvalidationTest(APITestCase):
+    def setUp(self):
+        self.user_a = User.objects.create_user("cache_user_a", "a@cache.com", "password123")
+        self.company_a = Company.objects.create(name="Company A", owner=self.user_a)
+        self.store_a = Store.objects.create(name="Store A", company=self.company_a)
+
+        self.user_b = User.objects.create_user("cache_user_b", "b@cache.com", "password123")
+        self.company_b = Company.objects.create(name="Company B", owner=self.user_b)
+        self.store_b = Store.objects.create(name="Store B", company=self.company_b)
+
+    def test_catalog_upload_invalidates_only_target_company_cache(self):
+        ver_a_before = get_company_cache_version(self.company_a.id)
+        ver_b_before = get_company_cache_version(self.company_b.id)
+
+        response = upload_data(
+            self,
+            reverse('store-data-upload'),
+            'test_data/test_analytics/catalogs/products.csv',
+            store=self.store_a,
+            user=self.user_a,
+        )
+        self.assertEqual(response.status_code, 202)
+        self.assertGreater(get_company_cache_version(self.company_a.id), ver_a_before)
+        self.assertEqual(get_company_cache_version(self.company_b.id), ver_b_before)
+
+    def test_sales_upload_invalidates_only_target_company_cache_and_analytics(self):
+        Product.objects.create(name="Prod 1", sku="SKU-C1", store=self.store_a, current_price=Decimal('100.00'))
+        customer = Customer.objects.create(company=self.company_a, email='c@cache.com')
+        Order.objects.create(
+            order_id='ORD-C1',
+            customer=customer,
+            store=self.store_a,
+            total_price=Decimal('100.00'),
+            order_date=datetime(2026, 7, 10, tzinfo=timezone.utc),
+            status=Order.Status.COMPLETED,
+        )
+
+        self.client.force_authenticate(user=self.user_a)
+        rev_url = reverse('revenue')
+        params = {'start_date': '2026-07-01', 'end_date': '2026-07-15', 'stores_id': [str(self.store_a.id)]}
+        first = self.client.get(rev_url, params)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(float(first.data['data'][0]['revenue']), 100.0)
+
+        ver_a_before = get_company_cache_version(self.company_a.id)
+        ver_b_before = get_company_cache_version(self.company_b.id)
+
+        csv_file = SimpleUploadedFile(
+            "sales_cache.csv",
+            b"order_id,customer_email,product_sku,quantity,price,order_date,status\n"
+            b"ORD-C2,c@cache.com,SKU-C1,2,100.00,2026-07-10,COMPLETED\n",
+            content_type="text/csv",
+        )
+        upload_res = self.client.post(
+            reverse('sales-data-upload'),
+            {'file': csv_file, 'store_name': self.store_a.name},
+            format='multipart',
+        )
+        self.assertEqual(upload_res.status_code, 202)
+        self.assertGreater(get_company_cache_version(self.company_a.id), ver_a_before)
+        self.assertEqual(get_company_cache_version(self.company_b.id), ver_b_before)
+
+        after = self.client.get(rev_url, params)
+        self.assertEqual(after.status_code, 200)
+        self.assertEqual(float(after.data['data'][0]['revenue']), 300.0)

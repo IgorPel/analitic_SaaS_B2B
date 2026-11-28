@@ -176,6 +176,34 @@ def check_task_status(request, task_id):
     return Response(response)
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def check_task_status(request, task_id):
+    company = request.user.companies.first()
+    if not company:
+        return Response(
+            {'result': "Company not found for the current user.", 'task_id': task_id},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    # Перевіряємо по ImportTask, що таска існує і належить компанії користувача
+    if not ImportTask.objects.filter(task_id=task_id, company=company).exists():
+        return Response(
+            {
+                'result': "There are no tasks with the specified ID or they do not belong to the user's company.",
+                'task_id': task_id,
+            },
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    task = AsyncResult(task_id)
+    response = {
+        'task_id': task_id,
+        'status': task.status,
+        'result': task.result if task.status != 'FAILURE' else str(task.result),
+    }
+    return Response(response, status=status.HTTP_200_OK)
+
 class DashboardPreferencesAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
