@@ -69,16 +69,19 @@ class AnalyticsSerializer(serializers.Serializer):
         return self._check_allowed_fields(value)
 
     def validate_product_id(self, value):
-        if not Product.objects.filter(id=value).exists():
+        if not Product.objects.filter(id=value, store__company=self.context['company']).exists():
             raise serializers.ValidationError("Product does not exist.")
         return value
 
     def validate_stores_id(self, value):
         unique_stores = set(value)
-        existing_stores = set(Store.objects.filter(id__in=unique_stores).values_list('id', flat=True))
+        existing_stores = set(Store.objects.filter(id__in=unique_stores, company=self.context['company']).values_list('id', flat=True))
         missing = unique_stores - existing_stores
         if missing:
-            raise serializers.ValidationError(f"Stores: {missing}; do not exist.")
+            raise serializers.ValidationError(f"Stores: {missing}; do not exist or do not belong to the company.")
+
+
+
         return value
 
     def validate_start_date(self, value):

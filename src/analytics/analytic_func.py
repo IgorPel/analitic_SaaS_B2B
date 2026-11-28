@@ -2,7 +2,7 @@ import bisect
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from .models import Customer, Order, OrderItem
+from .models import Customer, Order, OrderItem, Company, Store, Product
 
 from django.db import models
 from django.db.models import Func, Max, Min, Sum, Avg, Count, Window, F, QuerySet, OuterRef, Subquery, IntegerField, ExpressionWrapper
@@ -63,7 +63,7 @@ class BasicAnalytics(ABC):
     _format_map : dict[str, Tuple[str, callable]] = None
     _graphs : str = None
     _x_axis : str = None
-
+    _company : Company  = None
 
     _pre_pipeline : List[str] = ['_pre_stories', '_pre_statuses', '_pre_dates', '_pre_values', '_pre_group_and_limit']
     _post_pipeline : List[str] = ['_post_order_by', '_post_limit', '_post_listed_result', '_post_fill_gaps']
@@ -218,7 +218,11 @@ class BasicAnalytics(ABC):
     def modificator_decorater(func):
         def wrapper(self, *args, **kwards):
 
-            self._result = self._table.objects.all()
+
+            self._result = self._table.filter(company=self._company) if self._company else None 
+
+            if self._result is not None:
+                raise ValueError("The '_company' attribute must be set before calling the 'func' method.")
 
             self._run_methods_by_prefix('_pre_')
 

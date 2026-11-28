@@ -17,25 +17,29 @@ from django.core.cache import cache
 from django.contrib.auth.models import User
 from .serializers import ImportIssueSerializer
 from django.db.models import Min as DjangoMin, Max as DjangoMax
-
+import json
+import hashlib
+from .cache_utils import get_company_cache_version
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
 
-def fetch_with_cache(AnalyticClass : BasicAnalytics, prefix, **kwargs):
-    key_parts = [prefix]
-    key_parts.extend([f"{key}={value}" for key, value in kwargs.items()])
-    cache_key = "_".join(key_parts)
+def fetch_with_cache(AnalyticClass: BasicAnalytics, company, prefix, **kwargs):
+    version = get_company_cache_version(company.id)
+
+    params_str = json.dumps(kwargs, sort_keys=True, default=str)
+    params_hash = hashlib.sha256(params_str.encode("utf-8")).hexdigest()[:16]
+
+    cache_key = f"analytics:{company.id}:v{version}:{prefix}:{params_hash}"
 
     cached_data = cache.get(cache_key)
     if cached_data is not None:
         return cached_data
 
-    som = AnalyticClass(**kwargs)
+    som = AnalyticClass(company=company, **kwargs)
     som.func()
-
     db_result = som.formulating(**kwargs)
 
     cache.set(cache_key, db_result, timeout=900)
@@ -47,11 +51,15 @@ class AnalyzeBasic(APIView):
     _analyzing_class : BasicAnalytics = None
 
     def get(self, request):
+
+        company = request.user.companies.first()
+
         serializer = AnalyticsSerializer(
             data=request.query_params,
             context={
                 'fields': self._analyzing_class.possible_fields(),
-                'name': f"{self._analyzing_class.AnalyzedTable()} in {self._analyzing_class.__name__}"
+                'name': f"{self._analyzing_class.AnalyzedTable()} in {self._analyzing_class.__name__}",
+                'company': company
             }
         )
         serializer.is_valid(raise_exception=True)
@@ -59,6 +67,7 @@ class AnalyzeBasic(APIView):
         result = fetch_with_cache(
              AnalyticClass=self._analyzing_class,
              prefix=f'analytics:{self._analyzing_class.__name__}',
+             company=company,
              **serializer.validated_data
          )
 
@@ -84,6 +93,7 @@ class TopCategories(AnalyzeBasic):
 
 class SalesDataUploadView(APIView):
     parser_classes = (MultiPartParser, FormParser)
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         serializer = FileUploadSerializer(data=request.data)
@@ -116,6 +126,7 @@ class SalesDataUploadView(APIView):
 
 class StoreDataUploadView(APIView):
     parser_classes = (MultiPartParser, FormParser)
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
 
@@ -146,10 +157,17 @@ class StoreDataUploadView(APIView):
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+@permission_classes([IsAuthenticated])
 @api_view(['GET'])
-def cheack_task_status(request, task_id):
+def check_task_status(request, task_id):
     task = AsyncResult(task_id)
-
+    company = request.user.companies.first()
+    if ImportIssue.objects.filter(task_id=task_id, company=company).exists():
+        return Response({
+            'result': "There are no tasks with the specified ID or they do not belong to the user's company.",
+            'task_id': task_id,
+        })
+    
     response = {
         'task_id': task_id,
         'status': task.status,
