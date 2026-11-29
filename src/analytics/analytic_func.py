@@ -226,7 +226,7 @@ class BasicAnalytics(ABC):
                 else:
                     self._result = self._table.objects.filter(company=self._company)
             else:
-                self._result = self._table.objects.all()
+                raise ValueError("Company must be provided for analytics.")
 
             self._run_methods_by_prefix('_pre_')
 

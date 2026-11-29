@@ -76,7 +76,7 @@ class AnalyzeBasic(APIView):
         result = fetch_with_cache(
             AnalyticClass=self._analyzing_class,
             company=company,
-            prefix=f'analytics:{self._analyzing_class.__name__}',
+            prefix=self._analyzing_class.__name__,
             **validated
         )
 
@@ -124,6 +124,7 @@ class SalesDataUploadView(APIView):
                     destination.write(chunk)
 
             task = process_sales_data.delay(file_path, str(company.id), str(store.id), origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(task_id=task.id, company=company, store=store, origin_file_name=file_obj.name)
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",
@@ -158,6 +159,7 @@ class StoreDataUploadView(APIView):
                     destination.write(chunk)
 
             task = process_warehouse_data.delay(file_path, str(store.id), str(company.id), origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(task_id=task.id, company=company, store=store, origin_file_name=file_obj.name)
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",

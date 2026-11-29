@@ -21,7 +21,11 @@ ENABLE_DEBUG_TOOLBAR = (
     and importlib.util.find_spec("debug_toolbar") is not None
 )
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = [
+    host.strip() 
+    for host in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    if host.strip()
+]
 
 CACHE_ENABLE = os.environ.get("CACHE_ENABLE", "True").strip().lower() in ("1", "true", "yes")
 
@@ -80,8 +84,9 @@ DEBUG_TOOLBAR_CONFIG = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    origin.strip()
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
 ]
 
 ROOT_URLCONF = 'src.core.urls'
@@ -141,7 +146,7 @@ USE_I18N = True
 USE_TZ = True
 
 CELERY_BROKER_URL = os.environ.get("CACHE", 'redis://redis:6379/0')
-CELERY_RESULT_BACKEND = 'redis://redis:6379/0'
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6379/0")
 
 
 STATIC_URL = 'static/'

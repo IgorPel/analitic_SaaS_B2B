@@ -302,19 +302,3 @@ class ImportIssue(TimeStampedModel):
     class Meta:
         verbose_name = _('ImportIssue')
         verbose_name_plural = _('ImportIssues')
-
-
-    """
-            description = None
-
-        match ErrorType:
-            case 'CUSTOMER_MISMATCH':
-                description = f'Order {context} have more than one customer email.'
-            case 'STATUS_MISMATCH':
-                description = f'Order {context} have different status.'
-            case 'DATE_MISMATCH':
-                description = f'Order {context} have different date.'
-            case 'MISSING_SKU':
-                description = f'SKU \'{context}\' created as draft.'
-
-    """

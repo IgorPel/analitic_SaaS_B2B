@@ -58,12 +58,12 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
     if not store:
         return {"status": "error", "message": "Store not found"}
 
-    import_task = ImportTask.objects.create(
+    import_task = ImportTask.objects.get_or_create(
         company=company,
         store=store,
         task_id=self.request.id or str(uuid.uuid4()),
         file_name=origin_file_name or os.path.basename(file_path),
-    )
+    )[0]
 
     category_map = build_catogory_map(company_id)
     products = Product.objects.filter(store=store)
@@ -432,12 +432,12 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
     if not store:
         return {"status": "error", "message": "Store not found"}
 
-    import_task = ImportTask.objects.create(
+    import_task = ImportTask.objects.get_or_create(
         company=company,
         store=store,
         task_id=self.request.id,
         file_name=origin_file_name or os.path.basename(file_path),
-    )
+    )[0]
 
     smgads = TaskSalesUpload(company, store, self.request.id, import_task)
 
