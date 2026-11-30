@@ -1,15 +1,28 @@
 import bisect
+from abc import ABC, abstractmethod
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-
-from .models import Customer, Order, OrderItem, Company, Store, Product
+from typing import Dict, List, Tuple
 
 from django.db import models
-from django.db.models import Func, Max, Min, Sum, Avg, Count, Window, F, QuerySet, OuterRef, Subquery, IntegerField, ExpressionWrapper
-from django.db.models.functions import TruncDay, TruncMonth, ExtractYear, ExtractMonth
-from django.forms.models import model_to_dict
-from abc import ABC, abstractmethod
-from typing import Dict, List, Tuple
+from django.db.models import (
+    Avg,
+    Count,
+    ExpressionWrapper,
+    F,
+    Func,
+    IntegerField,
+    Max,
+    Min,
+    OuterRef,
+    QuerySet,
+    Subquery,
+    Sum,
+    Window,
+)
+from django.db.models.functions import ExtractMonth, ExtractYear, TruncDay, TruncMonth
+
+from .models import Company, Customer, Order, OrderItem
 
 
 class NestedSum(Func):
@@ -86,10 +99,6 @@ class BasicAnalytics(ABC):
 
     def _post_listed_result(self):
         self._listed_result = list(self._result.values(*self._post_standart_values)) if self._result is not None else None
-
-
-    def status_print(self, message: str = ""):
-        pass
 
     def _run_methods_by_prefix(self, prefix: str):
         methods = self._pre_pipeline if prefix == '_pre_' else self._post_pipeline
@@ -271,9 +280,9 @@ class BasicAnalytics(ABC):
 
             formatter_func = getattr(self, '_format_graph_key', lambda k, v: str(v))
 
-            #   
+            #
 
-            for graph, rows in grouped_data.items():
+            for _, rows in grouped_data.items():
                 to_add = self.formulating_raw(rows, format_map, (x_axis, graphs, formatter_func))
                 merged = {}
                 for item in to_add:
@@ -355,10 +364,6 @@ class BasicAnalytics(ABC):
 
         top_ids = list(top_qs.values_list(main_group_field, flat=True))
         self._result = self._result.filter(**{f"{main_group_field}__in": top_ids})
-
-    def print_structured_result_list(self):
-        pass
-
 
     @classmethod
     def AnalyzedTable(cls) -> str:
@@ -475,7 +480,8 @@ class LTV(BasicAnalytics):
 class AnalyzeSales(BasicAnalytics):
 
     _table : models.Model = OrderItem
-    _standart_values = ['product', 'total_units_sold', 'total_orders', 'price_at_purchase']
+    _pre_standart_values = ['product', 'quantity', 'order', 'price_at_purchase']
+    _post_standart_values = ['price_at_purchase', 'total_units_sold']
     _standart_order = ['-price_at_purchase']
     _additional_cols = ['total_units_sold', 'total_orders']
     _format_map = {
@@ -591,8 +597,10 @@ class TopsCategories(BasicAnalytics):
 class CohortAnalyze(BasicAnalytics):
 
     _table : models.Model = Order
-    _standart_values = ['cohort_month', 'delta', 'users_count']
-    _standart_order = ['cohort_month', 'delta']
+    
+    _pre_standart_values = ['customer_id', 'order_date']
+    _post_standart_values = ['cohort_month', 'delta', 'users_count']
+    _post_standart_order = ['cohort_month', 'delta', 'users_count']
     _additional_cols = ['cohort_month', 'order_month', 'delta', 'users_count']
 
     @BasicAnalytics.modificator_decorater

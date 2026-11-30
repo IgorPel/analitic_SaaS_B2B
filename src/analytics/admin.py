@@ -1,7 +1,7 @@
 from django.contrib import admin
 
+from .models import Category, Company, Customer, Order, OrderItem, PriceHistory, Product, Store
 
-from .models import Company, Store, Category, Product, Customer, Order, OrderItem, PriceHistory
 
 @admin.register(Company)
 class CompanyAdmin(admin.ModelAdmin):

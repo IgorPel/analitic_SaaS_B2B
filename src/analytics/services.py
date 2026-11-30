@@ -1,5 +1,7 @@
 from django.core.cache import cache
-from .analytic_func import revenue as revenue, ltv, analyze_sales
+
+from .analytic_func import analyze_sales, ltv
+from .analytic_func import revenue as revenue
 
 
 def get_cached_revenue(store_id, start_date=None, end_date=None):

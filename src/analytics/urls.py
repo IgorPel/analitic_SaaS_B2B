@@ -1,9 +1,25 @@
 from django.urls import path
-from .views import IssueDetailAPIView, IssueObjectDetailAPIView, IssueResolveAPIView, StoreDataUploadView, SalesDataUploadView, check_task_status
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from .views import RegisterView
-from .views import LTVChartAPIView, RevenueChartAPIView, AnalyzeSalesAPIView, GeneralStatsAPIView, TopProducts, TopCategories, DashboardPreferencesAPIView, UserProfileAPIView, TaskIssuesAPIView, DataRangeAPIView
 
+from .views import (
+    AnalyzeSalesAPIView,
+    DashboardPreferencesAPIView,
+    DataRangeAPIView,
+    GeneralStatsAPIView,
+    IssueDetailAPIView,
+    IssueObjectDetailAPIView,
+    IssueResolveAPIView,
+    LTVChartAPIView,
+    RegisterView,
+    RevenueChartAPIView,
+    SalesDataUploadView,
+    StoreDataUploadView,
+    TaskIssuesAPIView,
+    TopCategories,
+    TopProducts,
+    UserProfileAPIView,
+    check_task_status,
+)
 
 urlpatterns = [
     path('upload-store-data/', StoreDataUploadView.as_view(), name='store-data-upload'),

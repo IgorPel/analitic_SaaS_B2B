@@ -1,25 +1,44 @@
-from django.shortcuts import render
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import status, generics
-from rest_framework.parsers import MultiPartParser, FormParser
-from rest_framework.permissions import IsAuthenticated, AllowAny
-from .tasks import process_warehouse_data, process_sales_data
-import uuid
-import os
-from django.conf import settings
-from celery.result import AsyncResult
-from .serializers import FileUploadSerializer, AnalyticsSerializer, IssuesSerializer, IssueObjectDetailSerializer, RegisterSerializer, ResolveIssueSerializer, UserProfileSerializer
-from .models import *
-from .analytic_func import *
-from django.core.cache import cache
-from django.contrib.auth.models import User
-from .serializers import ImportIssueSerializer
-from django.db.models import Min as DjangoMin, Max as DjangoMax
-import json
 import hashlib
+import json
+import os
+import uuid
+
+from celery.result import AsyncResult
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.db.models import Max as DjangoMax
+from django.db.models import Min as DjangoMin
+from rest_framework import generics, status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .analytic_func import (
+    LTV,
+    AnalyzeSales,
+    BasicAnalytics,
+    GeneralStats,
+    Revenue,
+    TopsCategories,
+    TopsProducts,
+)
 from .cache_utils import get_company_cache_version
+from .models import ImportIssue, ImportTask, Store
+from .serializers import (
+    AnalyticsSerializer,
+    FileUploadSerializer,
+    ImportIssueSerializer,
+    IssueObjectDetailSerializer,
+    IssuesSerializer,
+    RegisterSerializer,
+    ResolveIssueSerializer,
+    UserProfileSerializer,
+)
+from .tasks import process_sales_data, process_warehouse_data
+
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
@@ -124,7 +143,12 @@ class SalesDataUploadView(APIView):
                     destination.write(chunk)
 
             task = process_sales_data.delay(file_path, str(company.id), str(store.id), origin_file_name=file_obj.name)
-            ImportTask.objects.get_or_create(task_id=task.id, company=company, store=store, origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(
+                task_id=task.id,
+                company=company,
+                store=store,
+                defaults={'file_name': file_obj.name},
+            )
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",
@@ -159,7 +183,12 @@ class StoreDataUploadView(APIView):
                     destination.write(chunk)
 
             task = process_warehouse_data.delay(file_path, str(store.id), str(company.id), origin_file_name=file_obj.name)
-            ImportTask.objects.get_or_create(task_id=task.id, company=company, store=store, origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(
+                task_id=task.id,
+                company=company,
+                store=store,
+                defaults={'file_name': file_obj.name},
+            )
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",

@@ -1,25 +1,28 @@
+import os
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
-from django.test import TestCase
-
-import csv
-import io
-import os
-from django.urls import reverse
-from rest_framework.test import APITestCase
-from django.test import override_settings
-from django.core.cache import cache
+from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from .models import Company, Customer, ImportIssue, ImportTask, Order, OrderItem, Store, Category, Product, PriceHistory
+from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
-from datetime import timedelta, time, datetime, timezone
+from rest_framework.test import APITestCase
+
 from .analytic_func import *
 from .cache_utils import get_company_cache_version
-from django.contrib.auth.models import User
+from .models import (
+    Category,
+    Company,
+    Customer,
+    ImportIssue,
+    ImportTask,
+    Order,
+    Product,
+    Store,
+)
 
-
-import os
 
 def upload_data(self, url, path, store=None, user=None):
     if not store:
@@ -141,8 +144,9 @@ class SalesUploadIntegrationTest(APITestCase):
         self.assertEqual(ImportIssue.objects.count(), 1)
         issue = ImportIssue.objects.first()
         self.assertEqual(issue.type, 'MISSING_SKU')
-        self.assertEqual(issue.description, 'SKU \'SKU-1003\' created as draft.')
-        self.assertEqual(issue.row_number, 4)
+                
+        self.assertEqual(str(issue), "Line: 5 type: [MISSING_SKU]\nDescription:\nSKU 'SKU-1003' created as draft.")
+        self.assertEqual(issue.row_number, 5)
 
 
     def test_sales_api_orders(self):
@@ -155,7 +159,9 @@ class SalesUploadIntegrationTest(APITestCase):
         self.assertEqual(Order.objects.filter(order_id='ORD-002').first().total_price, Decimal(280.00))
 
         email_issue = ImportIssue.objects.filter(type='CUSTOMER_MISMATCH').first()
-        self.assertEqual(email_issue.description, 'Order ORD-001 have more than one customer email.')
+
+                
+        self.assertEqual(str(email_issue), "Line: 2 type: [CUSTOMER_MISMATCH]\nDescription:\nOrder ORD-001 have more than one customer email.")
         self.assertEqual(email_issue.row_number, 2)
 
         self.assertEqual(Order.objects.filter(order_id='ORD-003').first().status, Order.Status.COMPLETED)
@@ -163,11 +169,11 @@ class SalesUploadIntegrationTest(APITestCase):
         self.assertEqual(Order.objects.filter(order_id='ORD-005').first().status, Order.Status.RETURNED)
 
         time_issue = ImportIssue.objects.filter(type='DATE_MISMATCH').first()
-        self.assertEqual(time_issue.description, 'Order ORD-006 have different date.')
+        self.assertEqual(str(time_issue), "Line: 10 type: [DATE_MISMATCH]\nDescription:\nOrder ORD-006 have different date.")
         self.assertEqual(time_issue.row_number, 10)
 
         status_issue = ImportIssue.objects.filter(type='STATUS_MISMATCH').first()
-        self.assertEqual(status_issue.description, 'Order ORD-007 have different status.')
+        self.assertEqual(str(status_issue), "Line: 12 type: [STATUS_MISMATCH]\nDescription:\nOrder ORD-007 have different status.")
         self.assertEqual(status_issue.row_number, 12)
 
 
@@ -182,20 +188,20 @@ class AnalyticsFuncTest(APITestCase):
         self.upload_url_sales = reverse('sales-data-upload')
 
 
-    def est_formulating_revenue(self):
+    def test_formulating_revenue(self):
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_revenue.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
         response = upload_data(self, self.upload_url_sales, 'test_data/test_analytics/func/test_revenue.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        rev = Revenue(stores_id=[self.store.id])
+        rev = Revenue(stores_id=[self.store.id], company=self.company)
         rev.func()
 
-        result = rev.formulating()
+        rev.formulating()
 
 
-    def est_formulating_ltv(self):
+    def test_formulating_ltv(self):
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_ltv.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
@@ -203,13 +209,13 @@ class AnalyticsFuncTest(APITestCase):
         response = upload_data(self, self.upload_url_sales, 'test_data/test_analytics/func/test_ltv.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        rev = LTV(stores_id=[self.store.id])
+        rev = LTV(stores_id=[self.store.id], company=self.company)
         rev.func()
 
-        result = rev.formulating()
+        rev.formulating()
 
 
-    def est_revenue(self):
+    def test_revenue(self):
 
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_revenue.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
@@ -218,7 +224,7 @@ class AnalyticsFuncTest(APITestCase):
         response = upload_data(self, self.upload_url_sales, 'test_data/test_analytics/func/test_revenue.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        rev = Revenue(stores_id=[self.store.id])
+        rev = Revenue(stores_id=[self.store.id], company=self.company)
         result = rev.func()
 
 
@@ -265,13 +271,14 @@ class AnalyticsFuncTest(APITestCase):
                               'cumulative_revenue': ['DefaultValueLeft', 0.0]
                        }
                     },
-                    unique_dates=True
+                    unique_dates=True,
+                    company=self.company
         )
 
-        result = ltv.func()
-        res = ltv.formulating()
+        ltv.func()
+        ltv.formulating()
 
-    def est_ltv(self):
+    def test_ltv(self):
 
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_ltv.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
@@ -279,7 +286,7 @@ class AnalyticsFuncTest(APITestCase):
         response = upload_data(self, self.upload_url_sales, 'test_data/test_analytics/func/test_ltv.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        ltv = LTV(stores_id=[self.store.id])
+        ltv = LTV(stores_id=[self.store.id], company=self.company)
         result = ltv.func()
 
 
@@ -321,16 +328,7 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(revenues[1], Decimal('400'))
         self.assertEqual(revenues[2], Decimal('500'))
 
-
-    def est_quick(self):
-        response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_ltv.csv', user=self.test_user)
-        self.assertEqual(response.status_code, 202)
-        response = upload_data(self, self.upload_url_sales, 'test_data/sales_data.csv', user=self.test_user)
-        self.assertEqual(response.status_code, 202)
-        self.assertEqual(ImportIssue.objects.count(), 0)
-
-
-    def est_analyze_sales(self):
+    def test_analyze_sales(self):
 
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_analyze_sales.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
@@ -340,8 +338,8 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(response.status_code, 202)
 
 
-        Analyzer = AnalyzeSales(stores_id=[self.store.id])
-        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-000').id,))
+        Analyzer = AnalyzeSales(stores_id=[self.store.id], company=self.company.id)
+        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-000').id,), company=self.company)
 
         self.assertEqual(product.count(), 3)
         products = [prod for prod in product]
@@ -359,7 +357,7 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(products[0]['total_orders'], 1)
 
 
-        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-001').id,))
+        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-001').id,), company_id=self.company.id)
         self.assertEqual(product.count(), 3)
         products = [prod for prod in product]
 
@@ -376,7 +374,7 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(products[0]['total_orders'], 4)
 
 
-        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-002').id,))
+        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-002').id,), company_id=self.company.id)
         self.assertEqual(product.count(), 3)
         products = [prod for prod in product]
 
@@ -393,7 +391,7 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(products[0]['total_orders'], 3)
 
 
-        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-003').id,))
+        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-003').id,), company_id=self.company.id)
         self.assertEqual(product.count(), 4)
         products = [prod for prod in product]
 
@@ -414,17 +412,17 @@ class AnalyticsFuncTest(APITestCase):
         self.assertEqual(products[0]['total_orders'], 2)
 
 
-        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-004').id,))
+        product = Analyzer.func(products_id=(Product.objects.get(sku='SKU-004').id,), company_id=self.company.id)
         self.assertEqual(product.count(), 0)
 
 
         products = Analyzer.func(products_id=(Product.objects.get(sku='SKU-002').id,
                                               Product.objects.get(sku='SKU-003').id,
-                                              Product.objects.get(sku='SKU-004').id))
+                                              Product.objects.get(sku='SKU-004').id), company_id=self.company.id)
         products = Analyzer.formulating()
 
 
-    def est_cohort_analyze(self):
+    def test_cohort_analyze(self):
 
         response = upload_data(self, self.upload_url_catalog, 'test_data/test_analytics/catalogs/catalog_cohort_0.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
@@ -442,7 +440,7 @@ class AnalyticsFuncTest(APITestCase):
         response = upload_data(self, self.upload_url_sales, 'test_data/test_analytics/func/test_cohort_1.csv', store=another_store, user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        CohortAnalyzer = CohortAnalyze(stores_id=[self.store.id])
+        CohortAnalyzer = CohortAnalyze(stores_id=[self.store.id], company=self.company)
         CohortAnalyzer.func()
         res = CohortAnalyzer.formulating()
 

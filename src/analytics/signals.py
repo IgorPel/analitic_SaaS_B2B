@@ -1,9 +1,7 @@
-from django.db.models.signals import pre_save, post_save
+from django.db.models.signals import pre_save
 from django.dispatch import receiver
-from django.contrib.auth.models import User
-from rest_framework.authtoken.models import Token
 
-from analytics.models import Order, PriceHistory, Product
+from analytics.models import PriceHistory, Product
 
 
 @receiver(pre_save, sender=Product)

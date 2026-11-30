@@ -1,0 +1,8 @@
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["**/migrations/**", ".venv", "venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "DJ"] # PEP8, імпорти, баги, правила Django
+ignore = ["E501"] # Якщо не хочете жорстко ламати білд через довгі рядки

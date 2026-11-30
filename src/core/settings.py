@@ -1,8 +1,8 @@
-from pathlib import Path
 import importlib.util
 import os
 import sys
-
+from datetime import timedelta
+from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MEDIA_ROOT = BASE_DIR / 'media'
@@ -22,7 +22,7 @@ ENABLE_DEBUG_TOOLBAR = (
 )
 
 ALLOWED_HOSTS = [
-    host.strip() 
+    host.strip()
     for host in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
 ]
@@ -79,7 +79,7 @@ MIDDLEWARE = [
 
 
 DEBUG_TOOLBAR_CONFIG = {
-    "SHOW_TOOLBAR_CALLBACK": 
+    "SHOW_TOOLBAR_CALLBACK":
         "debug_toolbar.middleware.show_toolbar_with_docker",
 }
 
@@ -164,7 +164,6 @@ REST_FRAMEWORK = {
     ),
 
 }
-from datetime import timedelta
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),

@@ -1,6 +1,5 @@
-import hashlib
-import json
 from django.core.cache import cache
+
 
 def _version_key(company_id) -> str:
     return f"analytics:ver:{company_id}"

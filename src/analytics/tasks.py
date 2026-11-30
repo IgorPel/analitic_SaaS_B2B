@@ -1,16 +1,26 @@
-from datetime import datetime
-from decimal import Decimal
-from itertools import islice
 import csv
 import os
 import uuid
+from datetime import datetime
+from decimal import Decimal
+from itertools import islice
 
 from celery import shared_task
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from .cache_utils import invalidate_company_cache
-from .models import ImportTask, Product, Category, Company, Store, Customer, Order, ImportIssue, OrderItem, PriceHistory
+from .models import (
+    Category,
+    Company,
+    Customer,
+    ImportIssue,
+    ImportTask,
+    Order,
+    OrderItem,
+    Product,
+    Store,
+)
 
 
 def _parse_order_datetime(raw_date):
@@ -62,7 +72,7 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
         company=company,
         store=store,
         task_id=self.request.id or str(uuid.uuid4()),
-        file_name=origin_file_name or os.path.basename(file_path),
+        defaults={'file_name': origin_file_name or os.path.basename(file_path)},
     )[0]
 
     category_map = build_catogory_map(company_id)
@@ -435,8 +445,8 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
     import_task = ImportTask.objects.get_or_create(
         company=company,
         store=store,
-        task_id=self.request.id,
-        file_name=origin_file_name or os.path.basename(file_path),
+        task_id=self.request.id or str(uuid.uuid4()),
+        defaults={'file_name': origin_file_name or os.path.basename(file_path)},
     )[0]
 
     smgads = TaskSalesUpload(company, store, self.request.id, import_task)

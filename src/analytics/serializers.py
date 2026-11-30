@@ -1,7 +1,7 @@
-from collections import defaultdict
-from datetime import datetime, time, timedelta
 import math
 import os
+from collections import defaultdict
+from datetime import datetime, time, timedelta
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -11,7 +11,8 @@ from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import serializers
 
 from .cache_utils import invalidate_company_cache
-from .models import Category, Customer, ImportTask, Store, Order, Product, Company, ImportIssue
+from .models import Category, Company, Customer, ImportIssue, ImportTask, Order, Product, Store
+
 
 class FileUploadSerializer(serializers.Serializer):
     file = serializers.FileField()
@@ -25,13 +26,10 @@ class FileUploadSerializer(serializers.Serializer):
 
 
 class AnalyticsSerializer(serializers.Serializer):
-
     start_date = serializers.DateField(required=False)
     end_date = serializers.DateField(required=False)
     stores_id = serializers.ListField(child=serializers.UUIDField(), required=False)
     product_id = serializers.UUIDField(required=False)
-
-
     top = serializers.IntegerField(required=False)
     limits = serializers.IntegerField(required=False)
 
@@ -49,8 +47,6 @@ class AnalyticsSerializer(serializers.Serializer):
 
     orders_by = serializers.ListField(child=serializers.CharField(), required=False, default=list)
     fields = serializers.ListField(child=serializers.CharField(), required=False, default=list)
-
-
     group_and_limit = serializers.JSONField(required=False)
     fill_blank = serializers.JSONField(required=False)
     unique_dates = serializers.BooleanField(required=False)
@@ -66,6 +62,7 @@ class AnalyticsSerializer(serializers.Serializer):
             clean_field = field.lstrip('-')
             if clean_field not in allowed:
                 raise serializers.ValidationError(f"{table_name} didn't have '{field}' field.")
+
         return value_list
 
     def validate_fields(self, value):
@@ -77,6 +74,7 @@ class AnalyticsSerializer(serializers.Serializer):
     def validate_product_id(self, value):
         if not Product.objects.filter(id=value, store__company=self.context['company']).exists():
             raise serializers.ValidationError("Product does not exist.")
+
         return value
 
     def validate_stores_id(self, value):
@@ -86,13 +84,12 @@ class AnalyticsSerializer(serializers.Serializer):
         if missing:
             raise serializers.ValidationError(f"Stores: {missing}; do not exist or do not belong to the company.")
 
-
-
         return value
 
     def validate_start_date(self, value):
         if value > timezone.now().date():
             raise serializers.ValidationError("Start date cannot be in the future.")
+
         return value
 
 
@@ -108,6 +105,7 @@ class AnalyticsSerializer(serializers.Serializer):
 
         if start_date:
             data['start_date'] = timezone.make_aware(datetime.combine(start_date, time.min))
+
         if end_date:
             data['end_date'] = timezone.make_aware(datetime.combine(end_date, time.max))
 
@@ -123,17 +121,20 @@ class RegisterSerializer(serializers.Serializer):
     def validate_username(self, value):
         if User.objects.filter(username=value).exists():
             raise serializers.ValidationError("Username is already taken.")
+
         return value
 
     def validate_email(self, value):
         if User.objects.filter(email=value).exists():
             raise serializers.ValidationError("Email is already taken.")
+
         return value
 
     def validate_company_name(self, value):
         clean_name = value.strip()
         if len(clean_name) == 0:
             raise serializers.ValidationError("Company name cannot be empty.")
+
         return clean_name
 
     def create(self, validated_data):
@@ -175,18 +176,15 @@ class UserProfileSerializer(serializers.ModelSerializer):
         company = obj.companies.first()
         if not company:
             return []
+
         stores = Store.objects.filter(company=company)
         return [{"id": str(s.id), "name": s.name} for s in stores]
-
-
 
 ORDER_STATUS_LABELS = {
     Order.Status.COMPLETED: 'Завершено',
     Order.Status.CANCELED: 'Скасовано',
     Order.Status.RETURNED: 'Повернено',
 }
-
-
 
 ISSUE_TYPE_META = {
     'CUSTOMER_MISMATCH': {'label': 'Різні email клієнта', 'entity_type': 'ORDER'},
@@ -195,9 +193,7 @@ ISSUE_TYPE_META = {
     'MISSING_SKU': {'label': 'Товар створено як чернетку', 'entity_type': 'PRODUCT'},
 }
 
-
 def _normalize_status(value):
-
     RAW_STATUS_MAP = {
         'COMPLETED': Order.Status.COMPLETED,
         'CANCELED': Order.Status.CANCELED,
@@ -206,6 +202,7 @@ def _normalize_status(value):
 
     if value is None:
         return ''
+
     upper = str(value).strip().upper()
     return RAW_STATUS_MAP.get(upper, upper)
 
@@ -213,6 +210,7 @@ def _normalize_status(value):
 def _parse_dt(raw_value):
     if raw_value is None or raw_value == '':
         return None
+
     if isinstance(raw_value, datetime):
         dt = raw_value
     else:
@@ -221,24 +219,30 @@ def _parse_dt(raw_value):
         if not dt:
             d = parse_date(raw_str)
             dt = datetime.combine(d, time.min) if d else None
+
     if dt and timezone.is_naive(dt):
         dt = timezone.make_aware(dt)
+
     return dt
 
 
 def _format_dt_label(dt_or_raw, raw_source=None):
     dt = dt_or_raw if isinstance(dt_or_raw, datetime) else _parse_dt(dt_or_raw)
+
     if not dt:
         return str(dt_or_raw) if dt_or_raw else '—'
+
     date_only = isinstance(raw_source, str) and len(raw_source.strip()) == 10
     if date_only and dt.hour == 0 and dt.minute == 0:
         return dt.strftime('%d.%m.%Y')
+
     return dt.strftime('%d.%m.%Y %H:%M')
 
 
 def _format_dt_input(dt):
     if not dt:
         return ''
+
     return dt.strftime('%Y-%m-%dT%H:%M')
 
 
@@ -265,7 +269,6 @@ class ImportIssueSerializer(serializers.ModelSerializer):
     task_celery_id = serializers.CharField(source='task.task_id', read_only=True)
     store_id = serializers.UUIDField(source='task.store_id', read_only=True)
     file_name = serializers.CharField(source='task.file_name', read_only=True)
-
     class Meta:
         model = ImportIssue
         fields = ['id', 'task', 'task_celery_id', 'store_id', 'file_name', 'type', 'object_id', 'row_number', 'raw_data']
