@@ -52,11 +52,11 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run Ruff linter
-        working-directory: ./backend
+        working-directory: ./src
         run: ruff check .
 
       - name: Check Django system & migrations
-        working-directory: ./backend
+        working-directory: ./src
         env:
           DEBUG: "True"
           SECRET_KEY: "ci-test-secret-key"
@@ -71,7 +71,7 @@ jobs:
           python manage.py makemigrations --check --dry-run
 
       - name: Run Django tests
-        working-directory: ./backend
+        working-directory: ./src
         env:
           DEBUG: "True"
           SECRET_KEY: "ci-test-secret-key"
