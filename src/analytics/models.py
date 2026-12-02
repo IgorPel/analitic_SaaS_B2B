@@ -125,13 +125,13 @@ class Category(models.Model):
                                related_name='children')
 
     company = models.ForeignKey(Company, related_name="categories", on_delete=models.CASCADE)
+    class Meta:
+        verbose_name = _('Category')
+        verbose_name_plural = _('Categories')
 
     def __str__(self):
         return self.name
 
-    class Meta:
-        verbose_name = _('Category')
-        verbose_name_plural = _('Categories')
 
 class Product(models.Model):
     name = models.CharField(max_length=100)
@@ -222,10 +222,11 @@ class OrderItem(models.Model):
     quantity = models.PositiveIntegerField()
     price_at_purchase = models.DecimalField(max_digits=12, decimal_places=2)
 
+    objects = OrderItemQuerySet.as_manager()
+    
     def __str__(self):
         return f'{self.order.order_id} - {self.product.name}'
 
-    objects = OrderItemQuerySet.as_manager()
 class PriceHistory(models.Model):
     product = models.ForeignKey(Product, related_name="price_history", on_delete=models.CASCADE)
     price = models.DecimalField(max_digits=12, decimal_places=2)
@@ -288,7 +289,6 @@ class ImportIssue(TimeStampedModel):
                 return f'Order {self.object_id} have different date.'
             case 'MISSING_SKU':
                 return f'SKU \'{self.object_id}\' created as draft.'
-        
 
     def __repr__(self):
         return f"Task: [{self.task.task_id}] Company: [{self.task.company.name}]\nRow: {self.row_number}\nType: {self.type}\nDescription: {self.__description()}\nRaw Data: {self.raw_data}\n"

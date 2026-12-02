@@ -597,7 +597,7 @@ class TopsCategories(BasicAnalytics):
 class CohortAnalyze(BasicAnalytics):
 
     _table : models.Model = Order
-    
+
     _pre_standart_values = ['customer_id', 'order_date']
     _post_standart_values = ['cohort_month', 'delta', 'users_count']
     _post_standart_order = ['cohort_month', 'delta', 'users_count']

@@ -148,7 +148,7 @@ class RegisterSerializer(serializers.Serializer):
                 password=password,
                 email=email
             )
-            company = Company.objects.create(
+            Company.objects.create(
                 name=company_name,
                 owner=user
             )

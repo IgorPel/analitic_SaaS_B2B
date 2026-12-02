@@ -10,7 +10,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .analytic_func import *
+from .analytic_func import (
+    AnalyzeSales,
+    CohortAnalyze,
+    LTV,
+    Revenue,    
+)
 from .cache_utils import get_company_cache_version
 from .models import (
     Category,
@@ -137,14 +142,15 @@ class SalesUploadIntegrationTest(APITestCase):
 
 
     def test_sales_api_products(self):
-
         response = upload_data(self, self.upload_url, 'test_data/test_upload_sales/test_product.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
+
         self.assertEqual(Product.objects.count(), 3)
         self.assertEqual(ImportIssue.objects.count(), 1)
+        
         issue = ImportIssue.objects.first()
         self.assertEqual(issue.type, 'MISSING_SKU')
-                
+
         self.assertEqual(str(issue), "Line: 5 type: [MISSING_SKU]\nDescription:\nSKU 'SKU-1003' created as draft.")
         self.assertEqual(issue.row_number, 5)
 
@@ -160,7 +166,6 @@ class SalesUploadIntegrationTest(APITestCase):
 
         email_issue = ImportIssue.objects.filter(type='CUSTOMER_MISMATCH').first()
 
-                
         self.assertEqual(str(email_issue), "Line: 2 type: [CUSTOMER_MISMATCH]\nDescription:\nOrder ORD-001 have more than one customer email.")
         self.assertEqual(email_issue.row_number, 2)
 
