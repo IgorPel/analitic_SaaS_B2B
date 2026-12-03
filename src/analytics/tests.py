@@ -11,10 +11,10 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .analytic_func import (
+    LTV,
     AnalyzeSales,
     CohortAnalyze,
-    LTV,
-    Revenue,    
+    Revenue,
 )
 from .cache_utils import get_company_cache_version
 from .models import (
@@ -147,7 +147,7 @@ class SalesUploadIntegrationTest(APITestCase):
 
         self.assertEqual(Product.objects.count(), 3)
         self.assertEqual(ImportIssue.objects.count(), 1)
-        
+
         issue = ImportIssue.objects.first()
         self.assertEqual(issue.type, 'MISSING_SKU')
 

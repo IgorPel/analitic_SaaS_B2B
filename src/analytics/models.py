@@ -223,7 +223,7 @@ class OrderItem(models.Model):
     price_at_purchase = models.DecimalField(max_digits=12, decimal_places=2)
 
     objects = OrderItemQuerySet.as_manager()
-    
+
     def __str__(self):
         return f'{self.order.order_id} - {self.product.name}'
 

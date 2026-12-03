@@ -16,8 +16,6 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Order
-
 from .analytic_func import (
     LTV,
     AnalyzeSales,
@@ -28,7 +26,7 @@ from .analytic_func import (
     TopsProducts,
 )
 from .cache_utils import get_company_cache_version
-from .models import ImportIssue, ImportTask, Store
+from .models import ImportIssue, ImportTask, Order, Store
 from .serializers import (
     AnalyticsSerializer,
     FileUploadSerializer,
