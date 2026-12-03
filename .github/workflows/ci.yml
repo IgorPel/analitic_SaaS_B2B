@@ -56,8 +56,8 @@ jobs:
         run: ruff check .
 
       - name: Check Django system & migrations
-        working-directory: ./src
         env:
+          PYTHONPATH: .
           DEBUG: "True"
           SECRET_KEY: "ci-test-secret-key"
           DB_NAME: test_db
@@ -67,12 +67,12 @@ jobs:
           DB_PORT: 5432
           REDIS_URL: redis://localhost:6379/0
         run: |
-          python manage.py check
-          python manage.py makemigrations --check --dry-run
+          python src/manage.py check
+          python src/manage.py makemigrations --check --dry-run
 
       - name: Run Django tests
-        working-directory: ./src
         env:
+          PYTHONPATH: .
           DEBUG: "True"
           SECRET_KEY: "ci-test-secret-key"
           DB_NAME: test_db
@@ -81,7 +81,7 @@ jobs:
           DB_HOST: localhost
           DB_PORT: 5432
           REDIS_URL: redis://localhost:6379/0
-        run: python manage.py test
+        run: python src/manage.py test
 
   frontend:
     name: Frontend (Lint & Build)
