@@ -1,5 +1,5 @@
 Django==5.2.19
-psycopg2-binary==2.9
+psycopg[binary]==3.2.6
 PyJWT==2.15.1
 redis==8.2.0
 celery==5.7.0
