@@ -115,8 +115,8 @@ DATABASES = {
         'NAME': os.environ.get("DB", 'postgres'),
         'USER': os.environ.get("DB_USER", 'user'),
         'PASSWORD': os.environ.get("DB_PASSWORD", 'password'),
-        'HOST': 'db',
-        'PORT': '5432',
+        'HOST': os.environ.get("HOST_DB", 'db'),
+        'PORT': os.environ.get("PORT_DB", '5432'),
     }
 }
 
@@ -145,7 +145,7 @@ USE_I18N = True
 
 USE_TZ = True
 
-CELERY_BROKER_URL = os.environ.get("CACHE", 'redis://redis:6379/0')
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", 'redis://redis:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6379/0")
 
 

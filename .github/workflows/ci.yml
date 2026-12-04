@@ -63,9 +63,12 @@ jobs:
           DB_NAME: test_db
           DB_USER: test_user
           DB_PASSWORD: test_password
-          DB_HOST: localhost
-          DB_PORT: 5432
-          REDIS_URL: redis://localhost:6379/0
+          HOST_DB: localhost
+          PORT_DB: 5432
+          CELERY_BROKER_URL: redis://localhost:6379/0
+          CELERY_RESULT_BACKEND: redis://localhost:6379/0
+          CACHE_ENABLE: "True"  
+          CACHES: redis://localhost:6379/1
         run: |
           python src/manage.py check
           python src/manage.py makemigrations --check --dry-run
@@ -80,7 +83,10 @@ jobs:
           DB_PASSWORD: test_password
           DB_HOST: localhost
           DB_PORT: 5432
-          REDIS_URL: redis://localhost:6379/0
+          CELERY_BROKER_URL: redis://localhost:6379/0
+          CELERY_RESULT_BACKEND: redis://localhost:6379/0
+          CACHE_ENABLE: "True"
+          CACHES: redis://localhost:6379/1
         run: python src/manage.py test
 
   frontend:
