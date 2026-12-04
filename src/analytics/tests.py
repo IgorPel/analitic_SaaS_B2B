@@ -1,13 +1,12 @@
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, UTC
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
-from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .analytic_func import (
@@ -234,15 +233,15 @@ class AnalyticsFuncTest(APITestCase):
 
 
         self.assertEqual(result.count(), 7)
-        self.assertEqual(result.get(days=datetime(2026,7,13, tzinfo=timezone.utc)).get('revenue'), Decimal('300'))
-        self.assertEqual(result.get(days=datetime(2026,7,14, tzinfo=timezone.utc)).get('revenue'), Decimal('200'))
-        self.assertEqual(result.get(days=datetime(2026,7,15, tzinfo=timezone.utc)).get('revenue'), Decimal('100'))
-        self.assertNotIn(datetime(2026,7,16, tzinfo=timezone.utc), result)
-        self.assertNotIn(datetime(2026,7,17, tzinfo=timezone.utc), result)
-        self.assertEqual(result.get(days=datetime(2026,7,18, tzinfo=timezone.utc)).get('revenue'), Decimal('200'))
-        self.assertEqual(result.get(days=datetime(2026,7,19, tzinfo=timezone.utc)).get('revenue'), Decimal('300'))
-        self.assertEqual(result.get(days=datetime(2026,7,20, tzinfo=timezone.utc)).get('revenue'), Decimal('300'))
-        self.assertEqual(result.get(days=datetime(2026,7,21, tzinfo=timezone.utc)).get('revenue'), Decimal('600'))
+        self.assertEqual(result.get(days=datetime(2026,7,13, tzinfo=UTC)).get('revenue'), Decimal('300'))
+        self.assertEqual(result.get(days=datetime(2026,7,14, tzinfo=UTC)).get('revenue'), Decimal('200'))
+        self.assertEqual(result.get(days=datetime(2026,7,15, tzinfo=UTC)).get('revenue'), Decimal('100'))
+        self.assertNotIn(datetime(2026,7,16, tzinfo=UTC), result)
+        self.assertNotIn(datetime(2026,7,17, tzinfo=UTC), result)
+        self.assertEqual(result.get(days=datetime(2026,7,18, tzinfo=UTC)).get('revenue'), Decimal('200'))
+        self.assertEqual(result.get(days=datetime(2026,7,19, tzinfo=UTC)).get('revenue'), Decimal('300'))
+        self.assertEqual(result.get(days=datetime(2026,7,20, tzinfo=UTC)).get('revenue'), Decimal('300'))
+        self.assertEqual(result.get(days=datetime(2026,7,21, tzinfo=UTC)).get('revenue'), Decimal('600'))
 
 
     def test_fill_gaps(self):
@@ -252,7 +251,7 @@ class AnalyticsFuncTest(APITestCase):
         response = upload_data(self, self.upload_url_sales, 'test_data/sales_data.csv', user=self.test_user)
         self.assertEqual(response.status_code, 202)
 
-        ltv = LTV(stores_id=[self.store.id], start_date=datetime(2026, 7, 1, tzinfo=timezone.utc), end_date=datetime(2026, 7, 8, tzinfo=timezone.utc),
+        ltv = LTV(stores_id=[self.store.id], start_date=datetime(2026, 7, 1, tzinfo=UTC), end_date=datetime(2026, 7, 8, tzinfo=UTC),
                   group_and_limit={
                       'group_by': {
                           'customer': 'F',
@@ -543,7 +542,7 @@ class CacheInvalidationTest(APITestCase):
             customer=customer,
             store=self.store_a,
             total_price=Decimal('100.00'),
-            order_date=datetime(2026, 7, 10, tzinfo=timezone.utc),
+            order_date=datetime(2026, 7, 10, tzinfo=UTC),
             status=Order.Status.COMPLETED,
         )
 
@@ -667,8 +666,7 @@ class ImportIssuesAndCacheTest(APITestCase):
             customer=customer,
             store=self.store,
             total_price=Decimal('150.00'),
-            order_date=datetime(2026, 7, 19, tzinfo=timezone.utc),
-            status=Order.Status.COMPLETED,
+            order_date=datetime(2026, 7, 19, tzinfo=UTC),            status=Order.Status.COMPLETED,
         )
         root_cat = Category.objects.create(name='Electronics', company=self.company)
         child_cat = Category.objects.create(name='Phones', company=self.company, parent=root_cat)
@@ -836,7 +834,7 @@ class ImportIssuesAndCacheTest(APITestCase):
             customer=customer,
             store=self.store,
             total_price=Decimal('100.00'),
-            order_date=datetime(2026, 7, 19, tzinfo=timezone.utc),
+            order_date=datetime(2026, 7, 19, tzinfo=UTC),
             status=Order.Status.COMPLETED,
         )
         task = ImportTask.objects.create(
