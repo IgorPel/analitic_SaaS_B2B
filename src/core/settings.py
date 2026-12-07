@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     *( ['debug_toolbar'] if ENABLE_DEBUG_TOOLBAR else [] ),
     'django.contrib.sites',
     'src.analytics.apps.AnalyticsConfig',
+    'src.importers.apps.ImportersConfig',
     'django_extensions',
     'rest_framework',
     'corsheaders'

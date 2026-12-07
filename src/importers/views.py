@@ -1,0 +1,196 @@
+import os
+import uuid
+
+from celery.result import AsyncResult
+from django.conf import settings
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import ImportTask, ImportIssue
+from .serializers import FileUploadSerializer, IssuesSerializer, ImportIssueSerializer, IssueObjectDetailSerializer, ResolveIssueSerializer
+from .tasks import process_sales_data, process_warehouse_data
+
+from src.analytics.models import Store
+
+# Create your views here.
+class SalesDataUploadView(APIView):
+    parser_classes = (MultiPartParser, FormParser)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        serializer = FileUploadSerializer(data=request.data)
+        if serializer.is_valid():
+
+            company = request.user.companies.first()
+            file_obj = serializer.validated_data['file']
+            store_name = serializer.validated_data['store_name']
+            store, created = Store.objects.get_or_create(name=store_name, company=company)
+
+
+            file_name = f"{uuid.uuid4()}_{file_obj.name}"
+            file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
+
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+
+            with open(file_path, 'wb+') as destination:
+                for chunk in file_obj.chunks():
+                    destination.write(chunk)
+
+            task = process_sales_data.delay(file_path, str(company.id), str(store.id), origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(
+                task_id=task.id,
+                company=company,
+                store=store,
+                defaults={'file_name': file_obj.name},
+            )
+
+            return Response({
+                "message": "File uploaded successfully. Processing started.",
+                "task_id": task.id
+            }, status=status.HTTP_202_ACCEPTED)
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class StoreDataUploadView(APIView):
+    parser_classes = (MultiPartParser, FormParser)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+
+        company = request.user.companies.first()
+        serializer = FileUploadSerializer(data=request.data)
+        if serializer.is_valid():
+            file_obj = serializer.validated_data['file']
+            store_name = serializer.validated_data['store_name']
+
+            store, created = Store.objects.get_or_create(name=store_name, company=company)
+
+
+            file_name = f"{uuid.uuid4()}_{file_obj.name}"
+            file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
+
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+
+            with open(file_path, 'wb+') as destination:
+                for chunk in file_obj.chunks():
+                    destination.write(chunk)
+
+            task = process_warehouse_data.delay(file_path, str(store.id), str(company.id), origin_file_name=file_obj.name)
+            ImportTask.objects.get_or_create(
+                task_id=task.id,
+                company=company,
+                store=store,
+                defaults={'file_name': file_obj.name},
+            )
+
+            return Response({
+                "message": "File uploaded successfully. Processing started.",
+                "task_id": task.id
+            }, status=status.HTTP_202_ACCEPTED)
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def check_task_status(request, task_id):
+    company = request.user.companies.first()
+    if not company:
+        return Response(
+            {'result': "Company not found for the current user.", 'task_id': task_id},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    # Перевіряємо по ImportTask, що таска існує і належить компанії користувача
+    if not ImportTask.objects.filter(task_id=task_id, company=company).exists():
+        return Response(
+            {
+                'result': "There are no tasks with the specified ID or they do not belong to the user's company.",
+                'task_id': task_id,
+            },
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    task = AsyncResult(task_id)
+    response = {
+        'task_id': task_id,
+        'status': task.status,
+        'result': task.result if task.status != 'FAILURE' else str(task.result),
+    }
+    return Response(response, status=status.HTTP_200_OK)
+
+
+class TaskIssuesAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        params = {
+            'tasks_id': request.query_params.getlist('tasks_id'),
+            'search': request.query_params.get('search', ''),
+            'entity_type': request.query_params.get('entity_type', ''),
+            'issue_type': request.query_params.get('issue_type', ''),
+            'page': request.query_params.get('page', 1),
+            'page_size': request.query_params.get('page_size', 25),
+        }
+        if not params['tasks_id']:
+            params.pop('tasks_id')
+        if not params['entity_type']:
+            params.pop('entity_type')
+
+        serializer = IssuesSerializer(request.user, data=params)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.data['issues'])
+
+
+class IssueObjectDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        company = request.user.companies.first()
+        params = {
+            'entity_type': request.query_params.get('entity_type'),
+            'store_id': request.query_params.get('store_id'),
+            'object_id': request.query_params.get('object_id'),
+        }
+        tasks_id = request.query_params.getlist('tasks_id')
+        if tasks_id:
+            params['tasks_id'] = tasks_id
+
+        serializer = IssueObjectDetailSerializer(data=params)
+        serializer.is_valid(raise_exception=True)
+        detail = serializer.build_detail(company)
+        if detail is None:
+            return Response({"error": "Issues not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(detail)
+
+
+class IssueDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, issue_id):
+        company = request.user.companies.first()
+        try:
+            issue = ImportIssue.objects.get(id=issue_id, task__company=company)
+        except ImportIssue.DoesNotExist:
+            return Response({"error": "Issue not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = ImportIssueSerializer(issue)
+        return Response(serializer.data)
+
+
+
+class IssueResolveAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        company = request.user.companies.first()
+        serializer = ResolveIssueSerializer(data=request.data, context={'company': company})
+        if serializer.is_valid():
+            result = serializer.save()
+            return Response(result, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

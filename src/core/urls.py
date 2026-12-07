@@ -4,7 +4,8 @@ from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('api/', include('src.analytics.urls')),
+    path('analytics/', include('src.analytics.urls')),
+    path('importers/', include('src.importers.urls')),
 ]
 
 if settings.DEBUG and 'debug_toolbar' in settings.INSTALLED_APPS:

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Category, Company, Customer, Order, OrderItem, PriceHistory, Product, Store
+from .models import Category, Company, Customer, Order, OrderItem, Product, Store
 
 
 @admin.register(Company)
@@ -25,8 +25,3 @@ class OrderAdmin(admin.ModelAdmin):
 @admin.register(OrderItem)
 class OrderItemAdmin(admin.ModelAdmin):
     pass
-@admin.register(PriceHistory)
-class PriceHistoryAdmin(admin.ModelAdmin):
-    pass
-
-

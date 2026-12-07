@@ -9,19 +9,19 @@ from celery import shared_task
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from .cache_utils import invalidate_company_cache
-from .models import (
+from src.analytics.cache_utils import invalidate_company_cache
+
+from src.analytics.models import (
     Category,
     Company,
     Customer,
-    ImportIssue,
-    ImportTask,
     Order,
     OrderItem,
     Product,
     Store,
 )
 
+from .models import ImportTask, ImportIssue
 
 def _parse_order_datetime(raw_date):
     raw_str = str(raw_date).strip()
