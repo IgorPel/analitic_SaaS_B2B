@@ -7,7 +7,7 @@ from .views import (
     SalesDataUploadView,
     StoreDataUploadView,
     TaskIssuesAPIView,
-    check_task_status
+    check_task_status,
 )
 
 urlpatterns = [
@@ -18,4 +18,4 @@ urlpatterns = [
     path('task-issues/object/', IssueObjectDetailAPIView.as_view(), name='task-issues-object-detail'),
     path('task-issues/resolve/', IssueResolveAPIView.as_view(), name='task-issues-resolve'),
     path('task-issues/<int:issue_id>/', IssueDetailAPIView.as_view(), name='task-issues-detail'),
-]  
+]

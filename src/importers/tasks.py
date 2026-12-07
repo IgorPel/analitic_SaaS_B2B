@@ -10,7 +10,6 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from src.analytics.cache_utils import invalidate_company_cache
-
 from src.analytics.models import (
     Category,
     Company,
@@ -21,7 +20,8 @@ from src.analytics.models import (
     Store,
 )
 
-from .models import ImportTask, ImportIssue
+from .models import ImportIssue, ImportTask
+
 
 def _parse_order_datetime(raw_date):
     raw_str = str(raw_date).strip()
