@@ -88,11 +88,11 @@ function AppContent() {
             } />
 
             <Route path="/upload/warehouse" element={
-              isAuthenticated ? <UploadPage type="catalog" /> : <Navigate to="/login" replace />
+              isAuthenticated ? <UploadPage key="catalog" type="catalog" /> : <Navigate to="/login" replace />
             } />
 
             <Route path="/upload/sales" element={
-              isAuthenticated ? <UploadPage type="sales" /> : <Navigate to="/login" replace />
+              isAuthenticated ? <UploadPage key="sales" type="sales" /> : <Navigate to="/login" replace />
             } />
 
             <Route path="*" element={

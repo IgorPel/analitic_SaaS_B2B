@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../api/axios';
+import { importersClient } from '../../api/axios';
 import { clearDataRangeCache } from '../dashboard/dateRange';
 
 export const ISSUES_CHANGED_EVENT = 'import-issues:changed';
@@ -69,7 +69,7 @@ export function useImportIssues({
       params.append('page', String(page));
       params.append('page_size', String(pageSize));
 
-      apiClient
+      importersClient
         .get('/task-issues/', { params, signal: controller.signal })
         .then((res) => {
           const payload = res.data && typeof res.data === 'object' ? res.data : EMPTY_LIST_DATA;
@@ -106,7 +106,7 @@ export function useIssueObjectDetail({ entityType, storeId, objectId, tasksId, e
     });
     idsKey.split(',').filter(Boolean).forEach((id) => params.append('tasks_id', id));
 
-    apiClient
+    importersClient
       .get('/task-issues/object/', { params, signal: controller.signal })
       .then((res) => {
         setState({ data: res.data, isLoading: false, isError: false });
@@ -132,7 +132,7 @@ export function useResolveIssue() {
     setIsPending(true);
     setError(null);
     try {
-      const res = await apiClient.post('/task-issues/resolve/', payload);
+      const res = await importersClient.post('/task-issues/resolve/', payload);
       clearDataRangeCache();
       queryClient.invalidateQueries({ queryKey: ['analytics'] });
       onSuccess?.(res.data);

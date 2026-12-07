@@ -10,13 +10,19 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import ImportTask, ImportIssue
-from .serializers import FileUploadSerializer, IssuesSerializer, ImportIssueSerializer, IssueObjectDetailSerializer, ResolveIssueSerializer
-from .tasks import process_sales_data, process_warehouse_data
-
 from src.analytics.models import Store
 
-# Create your views here.
+from .models import ImportIssue, ImportTask
+from .serializers import (
+    FileUploadSerializer,
+    ImportIssueSerializer,
+    IssueObjectDetailSerializer,
+    IssuesSerializer,
+    ResolveIssueSerializer,
+)
+from .tasks import process_sales_data, process_warehouse_data
+
+
 class SalesDataUploadView(APIView):
     parser_classes = (MultiPartParser, FormParser)
     permission_classes = [IsAuthenticated]
@@ -24,12 +30,16 @@ class SalesDataUploadView(APIView):
     def post(self, request, *args, **kwargs):
         serializer = FileUploadSerializer(data=request.data)
         if serializer.is_valid():
-
             company = request.user.companies.first()
+            if not company:
+                return Response(
+                    {"error": "Company not found for the current user."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
             file_obj = serializer.validated_data['file']
             store_name = serializer.validated_data['store_name']
-            store, created = Store.objects.get_or_create(name=store_name, company=company)
-
+            store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
             file_name = f"{uuid.uuid4()}_{file_obj.name}"
             file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
@@ -40,17 +50,22 @@ class SalesDataUploadView(APIView):
                 for chunk in file_obj.chunks():
                     destination.write(chunk)
 
-            task = process_sales_data.delay(file_path, str(company.id), str(store.id), origin_file_name=file_obj.name)
-            ImportTask.objects.get_or_create(
-                task_id=task.id,
+            task_id = str(uuid.uuid4())
+            ImportTask.objects.create(
+                task_id=task_id,
                 company=company,
                 store=store,
-                defaults={'file_name': file_obj.name},
+                file_name=file_obj.name,
+            )
+            process_sales_data.apply_async(
+                args=(file_path, str(company.id), str(store.id)),
+                kwargs={'origin_file_name': file_obj.name},
+                task_id=task_id,
             )
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",
-                "task_id": task.id
+                "task_id": task_id
             }, status=status.HTTP_202_ACCEPTED)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -61,15 +76,19 @@ class StoreDataUploadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
-
-        company = request.user.companies.first()
         serializer = FileUploadSerializer(data=request.data)
         if serializer.is_valid():
+            company = request.user.companies.first()
+            if not company:
+                return Response(
+                    {"error": "Company not found for the current user."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
             file_obj = serializer.validated_data['file']
             store_name = serializer.validated_data['store_name']
 
-            store, created = Store.objects.get_or_create(name=store_name, company=company)
-
+            store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
             file_name = f"{uuid.uuid4()}_{file_obj.name}"
             file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
@@ -80,17 +99,22 @@ class StoreDataUploadView(APIView):
                 for chunk in file_obj.chunks():
                     destination.write(chunk)
 
-            task = process_warehouse_data.delay(file_path, str(store.id), str(company.id), origin_file_name=file_obj.name)
-            ImportTask.objects.get_or_create(
-                task_id=task.id,
+            task_id = str(uuid.uuid4())
+            ImportTask.objects.create(
+                task_id=task_id,
                 company=company,
                 store=store,
-                defaults={'file_name': file_obj.name},
+                file_name=file_obj.name,
+            )
+            process_warehouse_data.apply_async(
+                args=(file_path, str(store.id), str(company.id)),
+                kwargs={'origin_file_name': file_obj.name},
+                task_id=task_id,
             )
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",
-                "task_id": task.id
+                "task_id": task_id
             }, status=status.HTTP_202_ACCEPTED)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -189,6 +213,11 @@ class IssueResolveAPIView(APIView):
 
     def post(self, request):
         company = request.user.companies.first()
+        if not company:
+            return Response(
+                {"error": "Company not found for the current user."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = ResolveIssueSerializer(data=request.data, context={'company': company})
         if serializer.is_valid():
             result = serializer.save()

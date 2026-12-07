@@ -1,21 +1,14 @@
 from django.db import models
-from src.analytics.models import Company, Store
-
-from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
 
-
-
-
-# Create your models here.
-
+from src.analytics.models import Company, Store
 
 
 class ImportTask(TimeStampedModel):
     company = models.ForeignKey(Company, related_name="import_tasks", on_delete=models.CASCADE)
     store = models.ForeignKey(Store, related_name="import_tasks", on_delete=models.CASCADE)
-    task_id = models.CharField(max_length=255, db_index=True)
+    task_id = models.CharField(max_length=255, unique=True)
     total_rows = models.PositiveIntegerField(null=True, blank=True)
     file_name = models.CharField(max_length=255, blank=True)
     class Status(models.TextChoices):
@@ -63,6 +56,8 @@ class ImportIssue(TimeStampedModel):
                 return f'Order {self.object_id} have different date.'
             case 'MISSING_SKU':
                 return f'SKU \'{self.object_id}\' created as draft.'
+            case _:
+                return f'Issue {self.type} for {self.object_id}.'
 
     def __repr__(self):
         return f"Task: [{self.task.task_id}] Company: [{self.task.company.name}]\nRow: {self.row_number}\nType: {self.type}\nDescription: {self.__description()}\nRaw Data: {self.raw_data}\n"

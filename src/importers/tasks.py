@@ -78,23 +78,33 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
     category_map = build_catogory_map(company_id)
     products = Product.objects.filter(store=store)
     products_map = {product.sku: product for product in products}
-    categores_to_create = []
+    categories_created_count = 0
     products_to_create = []
     m2m_links = []
     mistakes = []
     try:
-        with open(file_path, 'r', encoding='utf-8') as csv_file:
-            reader = csv.DictReader(csv_file)
-            row_count = sum(1 for row in csv_file)
+        with open(file_path, 'r', encoding='utf-8-sig') as csv_file:
+            row_count = sum(1 for _ in csv_file) - 1
+            if row_count <= 0:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+                import_task.status = ImportTask.Status.FAILED
+                import_task.save()
+                return {"status": "error", "message": "Файл порожній або містить лише заголовки"}
+
+            import_task.total_rows = row_count
+            import_task.save()
+
             csv_file.seek(0)
+            reader = csv.DictReader(csv_file)
 
             for i, row in enumerate(reader):
-
                 sku = row['product_sku'].strip()
                 raw_category_path = row['category_path'].strip()
+                part_categories = [cat.strip() for cat in raw_category_path.split('>') if cat.strip()]
+                normalized_category_path = " > ".join(part_categories)
 
-                if raw_category_path not in category_map:
-                    part_categories = [cat.strip() for cat in raw_category_path.split('>')]
+                if normalized_category_path and normalized_category_path not in category_map:
                     current_path = ""
                     parent_obj = None
                     for part in part_categories:
@@ -107,6 +117,7 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
                                 company=company
                             )
                             category_map[current_path] = new_cat
+                            categories_created_count += 1
                         parent_obj = category_map[current_path]
 
                 if sku not in products_map:
@@ -118,7 +129,8 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
                     )
                     products_to_create.append(new_product)
                     products_map[sku] = new_product
-                    m2m_links.append((sku, category_map[raw_category_path]))
+                    if normalized_category_path:
+                        m2m_links.append((sku, category_map[normalized_category_path]))
                 else:
                     existing_product = products_map[sku]
 
@@ -131,7 +143,6 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
                                 'new_price': row['price']
                             })
                 if i % 100 == 0:
-
                     try:
                         self.update_state(
                             state='PROCESSING',
@@ -156,10 +167,6 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
-
-    if len(categores_to_create) > 0:
-        for category in categores_to_create:
-            category.save()
 
     if len(products_to_create) > 0:
         created_products = Product.objects.bulk_create(products_to_create)
@@ -188,7 +195,7 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
     return {
         "info": {
             "products_created": len(products_to_create),
-            "category_created": len(categores_to_create)
+            "category_created": categories_created_count
         },
         "notices": mistakes
     }
@@ -299,11 +306,14 @@ class TaskSalesUpload():
                     name=f"Auto-drafted for {sku}",
                     sku=sku,
                     store=self.store,
-                    current_price=Decimal(next(row['price'] for row in self.batch if row['product_sku'] == sku))
+                    current_price=Decimal(next(row['price'] for row in self.batch if row['product_sku'].strip() == sku))
                 )
             )
 
-            first_row, row = next(((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['product_sku'] == sku), (-1, None))
+            first_row, row = next(
+                ((i + self.rows_processed + 2, row) for i, row in enumerate(self.batch) if row['product_sku'].strip() == sku),
+                (-1, None),
+            )
             self.ImportIssues('MISSING_SKU', sku, first_row, row)
 
         if draft_products_to_create:
@@ -457,7 +467,7 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
 
     try:
 
-        with open(file_path, mode='r', encoding='utf-8') as f:
+        with open(file_path, mode='r', encoding='utf-8-sig') as f:
                row_count = sum(1 for _ in f) - 1
 
         if row_count <= 0:
@@ -471,7 +481,7 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
         import_task.save()
 
 
-        with open(file_path, mode='r', encoding='utf-8') as file:
+        with open(file_path, mode='r', encoding='utf-8-sig') as file:
             reader = csv.DictReader(file)
 
             while True:

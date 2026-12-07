@@ -1,25 +1,41 @@
 import axios from 'axios';
 
-const apiClient = axios.create({
-  baseURL: 'http://localhost:8000/api',
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+export const API_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
-apiClient.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('access_token');
+function attachAuthInterceptor(client) {
+  client.interceptors.request.use(
+    (config) => {
+      const token = localStorage.getItem('access_token');
+      const requestUrl = config.url || '';
+      const isLoginOrRegister = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
 
-    const isLoginOrRegister = config.url.includes('/auth/login') || config.url.includes('/auth/register');
+      if (token && !isLoginOrRegister) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
 
-    if (token && !isLoginOrRegister) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+      return config;
+    },
+    (error) => Promise.reject(error)
+  );
+  return client;
+}
 
-    return config;
-  },
-  (error) => Promise.reject(error)
+export const analyticsClient = attachAuthInterceptor(
+  axios.create({
+    baseURL: `${API_ORIGIN}/analytics`,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
 );
 
-export default apiClient;
+export const importersClient = attachAuthInterceptor(
+  axios.create({
+    baseURL: `${API_ORIGIN}/importers`,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
+);
+
+export default analyticsClient;

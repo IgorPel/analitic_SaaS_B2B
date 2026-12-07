@@ -9,8 +9,8 @@ from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from .cache_utils import get_company_cache_version
-from analytics.models import (
+from src.analytics.cache_utils import get_company_cache_version
+from src.analytics.models import (
     Category,
     Company,
     Customer,
@@ -33,8 +33,8 @@ def upload_data(self, url, path, store=None, user=None):
         else:
             self.client.force_login(user=user)
 
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    file_path = os.path.join(current_dir, path)
+    src_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    file_path = os.path.join(src_dir, 'analytics', path)
 
     with open(file_path, 'rb') as csv_file:
         response = self.client.post(url, {
@@ -548,3 +548,114 @@ class ImportIssuesAndCacheTest(APITestCase):
         self.assertEqual(rev_b.status_code, 200)
         self.assertEqual(len(rev_b.data['data']), 1)
         self.assertEqual(float(rev_b.data['data'][0]['revenue']), 400.0)
+
+    def test_upload_uppercase_csv_extension_accepted(self):
+        self.client.force_authenticate(user=self.user)
+        csv_file = SimpleUploadedFile(
+            "UPPERCASE.CSV",
+            b"product_sku,product_name,category_path,price\n"
+            b"SKU-UP-1,Upper Product,Electronics > Audio,199.00\n",
+            content_type="text/csv",
+        )
+        res = self.client.post(
+            reverse('store-data-upload'),
+            {'file': csv_file, 'store_name': self.store.name},
+            format='multipart',
+        )
+        self.assertEqual(res.status_code, 202, res.data)
+        self.assertTrue(Product.objects.filter(store=self.store, sku='SKU-UP-1').exists())
+
+    def test_upload_without_company_returns_403(self):
+        homeless_user = User.objects.create_user("homeless", "homeless@test.com", "password123")
+        self.client.force_authenticate(user=homeless_user)
+        csv_file = SimpleUploadedFile(
+            "sales.csv",
+            b"order_id,customer_email,product_sku,quantity,price,order_date,status\n"
+            b"ORD-1,c@test.com,SKU-1,1,10.00,2026-07-10,COMPLETED\n",
+            content_type="text/csv",
+        )
+        sales_res = self.client.post(
+            reverse('sales-data-upload'),
+            {'file': csv_file, 'store_name': 'Some Store'},
+            format='multipart',
+        )
+        self.assertEqual(sales_res.status_code, 403)
+
+        csv_store = SimpleUploadedFile(
+            "catalog.csv",
+            b"product_sku,product_name,category_path,price\n"
+            b"SKU-1,Prod,Cat,10.00\n",
+            content_type="text/csv",
+        )
+        store_res = self.client.post(
+            reverse('store-data-upload'),
+            {'file': csv_store, 'store_name': 'Some Store'},
+            format='multipart',
+        )
+        self.assertEqual(store_res.status_code, 403)
+
+    def test_warehouse_unspaced_category_path_and_total_rows(self):
+        self.client.force_authenticate(user=self.user)
+        csv_file = SimpleUploadedFile(
+            "catalog_unspaced.csv",
+            "product_sku,product_name,category_path,price\n"
+            "SKU-CAT-1,Phone,Техніка>Електроніка>Смартфони,500.00\n".encode("utf-8"),
+            content_type="text/csv",
+        )
+        res = self.client.post(
+            reverse('store-data-upload'),
+            {'file': csv_file, 'store_name': self.store.name},
+            format='multipart',
+        )
+        self.assertEqual(res.status_code, 202, res.data)
+
+        import_task = ImportTask.objects.get(task_id=res.data['task_id'])
+        self.assertEqual(import_task.total_rows, 1)
+
+        product = Product.objects.get(store=self.store, sku='SKU-CAT-1')
+        smartphone_cat = Category.objects.get(company=self.company, name='Смартфони')
+        self.assertIn(smartphone_cat, product.category.all())
+        self.assertEqual(smartphone_cat.parent.name, 'Електроніка')
+        self.assertEqual(smartphone_cat.parent.parent.name, 'Техніка')
+
+    def test_sales_padded_sku_creates_draft_without_error(self):
+        self.client.force_authenticate(user=self.user)
+        csv_file = SimpleUploadedFile(
+            "sales_padded_sku.csv",
+            b"order_id,customer_email,product_sku,quantity,price,order_date,status\n"
+            b"ORD-PAD-1,pad@test.com, SKU-NEW ,1,75.00,2026-07-10,COMPLETED\n",
+            content_type="text/csv",
+        )
+        res = self.client.post(
+            reverse('sales-data-upload'),
+            {'file': csv_file, 'store_name': self.store.name},
+            format='multipart',
+        )
+        self.assertEqual(res.status_code, 202, res.data)
+        self.assertTrue(Product.objects.filter(store=self.store, sku='SKU-NEW').exists())
+        self.assertTrue(ImportIssue.objects.filter(type='MISSING_SKU', object_id='SKU-NEW').exists())
+
+    def test_check_task_status_company_isolation(self):
+        own_task = ImportTask.objects.create(
+            company=self.company,
+            store=self.store,
+            task_id=str(uuid.uuid4()),
+            file_name="own.csv",
+        )
+        other_user = User.objects.create_user("other_status", "other@test.com", "password123")
+        other_company = Company.objects.create(name="Other Co", owner=other_user)
+        other_store = Store.objects.create(name="Other Store", company=other_company)
+        other_task = ImportTask.objects.create(
+            company=other_company,
+            store=other_store,
+            task_id=str(uuid.uuid4()),
+            file_name="other.csv",
+        )
+
+        self.client.force_authenticate(user=self.user)
+        own_res = self.client.get(reverse('check-task-status', kwargs={'task_id': own_task.task_id}))
+        self.assertEqual(own_res.status_code, 200)
+        self.assertEqual(own_res.data['task_id'], own_task.task_id)
+
+        other_res = self.client.get(reverse('check-task-status', kwargs={'task_id': other_task.task_id}))
+        self.assertEqual(other_res.status_code, 404)

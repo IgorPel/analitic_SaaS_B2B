@@ -1,16 +1,11 @@
-import math
-from collections import defaultdict
 from datetime import datetime, time, timedelta
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import serializers
 
-from .cache_utils import invalidate_company_cache
-from .models import Category, Company, Customer, Order, Product, Store
+from .models import Company, Order, Product, Store
 
 
 class AnalyticsSerializer(serializers.Serializer):

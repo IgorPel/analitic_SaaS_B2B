@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import apiClient from '../api/axios';
 import BasicChart from './dashboard/BasicChart';
-import { useMemo } from 'react';
 
 const WIDGET_TEMPLATES = {
   revenue: {
@@ -395,22 +395,7 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
     };
 
     try {
-      const token = localStorage.getItem('access_token') || localStorage.getItem('token');
-
-      const response = await fetch('http://localhost:8000/api/dashboard-preferences/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token && { Authorization: `Bearer ${token}` })
-        },
-        body: JSON.stringify(finalWidget)
-      });
-
-      if (!response.ok) {
-        throw new Error(`Помилка збереження: ${response.status}`);
-      }
-
-      const result = await response.json();
+      await apiClient.post('/dashboard-preferences/', finalWidget);
 
       if (onSaveWidget) onSaveWidget(finalWidget);
       navigate('/');

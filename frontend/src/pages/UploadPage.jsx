@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../api/axios';
+import apiClient, { importersClient } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { clearDataRangeCache } from '../components/dashboard/dateRange';
 import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
@@ -33,10 +33,10 @@ export default function UploadPage({type}) {
   const taskQuery = useQuery({
     queryKey: ['taskStatus', taskId],
     queryFn: async () => {
-      const response = await apiClient.get(`/check-status/${taskId}/`);
+      const response = await importersClient.get(`/check-status/${taskId}/`);
       const taskData = response.data;
 
-      if (taskData.status === 'SUCCESS') {
+      if (taskData.status === 'SUCCESS' && taskData.result?.status !== 'error') {
         clearDataRangeCache();
         queryClient.invalidateQueries({ queryKey: ['analytics'] });
         queryClient.invalidateQueries({ queryKey: ['userProfile'] });
@@ -53,21 +53,35 @@ export default function UploadPage({type}) {
   });
 
   const taskStatus = taskQuery.data?.status;
+  const taskResult = taskQuery.data?.result;
+  const hasLogicalTaskError =
+    taskStatus === 'SUCCESS' && taskResult && typeof taskResult === 'object' && taskResult.status === 'error';
 
   let effectiveStatus = status;
   if (status === 'PROCESSING') {
-    if (taskStatus === 'SUCCESS') effectiveStatus = 'SUCCESS';
-    else if (taskStatus === 'FAILURE') effectiveStatus = 'ERROR';
+    if (taskStatus === 'FAILURE' || hasLogicalTaskError || taskQuery.isError) {
+      effectiveStatus = 'ERROR';
+    } else if (taskStatus === 'SUCCESS') {
+      effectiveStatus = 'SUCCESS';
+    }
   }
+
+  const serverPercent =
+    taskResult && typeof taskResult === 'object' && typeof taskResult.percent === 'number'
+      ? Math.max(0, Math.min(100, taskResult.percent))
+      : null;
 
   const progress =
     effectiveStatus === 'SUCCESS'
       ? 100
-      : Math.min(15 + taskQuery.dataUpdateCount * 15, 90);
+      : serverPercent !== null
+        ? serverPercent
+        : Math.min(15 + taskQuery.dataUpdateCount * 15, 90);
 
   const errorMessage =
-    status === 'PROCESSING' && taskStatus === 'FAILURE'
-      ? taskQuery.data?.result || 'Помилка обробки файлу на сервері'
+    effectiveStatus === 'ERROR' && status === 'PROCESSING'
+      ? (typeof taskResult === 'object' ? taskResult?.message : taskResult) ||
+        'Помилка обробки файлу на сервері'
       : uploadError;
 
   const handleFileChange = (e) => {
@@ -90,7 +104,7 @@ export default function UploadPage({type}) {
 
     try {
 
-      const response = await apiClient.post(url, formData, {
+      const response = await importersClient.post(url, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
@@ -103,7 +117,8 @@ export default function UploadPage({type}) {
       setStatus('ERROR');
       setUploadError(
         err.response?.data?.file?.[0] ||
-        err.response?.data?.store_id?.[0] ||
+        err.response?.data?.store_name?.[0] ||
+        err.response?.data?.error ||
         'Помилка завантаження файлу'
       );
     }
@@ -111,7 +126,7 @@ export default function UploadPage({type}) {
 
   return (
     <div style={{ padding: '2rem', maxWidth: '860px', margin: '0 auto' }}>
-      <h2>Завантаження даних продажів (CSV)</h2>
+      <h2>{type === 'sales' ? 'Завантаження даних продажів (CSV)' : 'Завантаження каталогу товарів (CSV)'}</h2>
 
       <div style={{ marginBottom: '1.5rem' }}>
         <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>

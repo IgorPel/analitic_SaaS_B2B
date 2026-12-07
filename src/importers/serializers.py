@@ -1,17 +1,18 @@
-import os
-from .models import ImportIssue, ImportTask
-from datetime import datetime, time
-from src.analytics.models import Order, Product, Category, Customer
-from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime
 import math
+import os
 from collections import defaultdict
+from datetime import datetime, time
 
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import serializers
 
 from src.analytics.cache_utils import invalidate_company_cache
+from src.analytics.models import Category, Customer, Order, Product
+
+from .models import ImportIssue, ImportTask
 
 
 class FileUploadSerializer(serializers.Serializer):
@@ -20,7 +21,7 @@ class FileUploadSerializer(serializers.Serializer):
 
     def validate_file(self, value):
         ext = os.path.splitext(value.name)[1]
-        if ext != '.csv':
+        if ext.lower() != '.csv':
             raise serializers.ValidationError('File must be .csv')
         return value
 
@@ -601,7 +602,11 @@ class ResolveIssueSerializer(serializers.Serializer):
                 order.save()
 
             elif entity_type == 'PRODUCT' and resolved_data:
-                product = Product.objects.select_for_update().get(store_id=store_id, sku=object_id)
+                product = Product.objects.select_for_update().get(
+                    store_id=store_id,
+                    store__company=company,
+                    sku=object_id,
+                )
                 if 'name' in resolved_data:
                     product.name = resolved_data['name']
                 if 'current_price' in resolved_data:
