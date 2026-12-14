@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     *( ['debug_toolbar'] if ENABLE_DEBUG_TOOLBAR else [] ),
     'django.contrib.sites',
+    'src.business.apps.BusinessConfig',
     'src.analytics.apps.AnalyticsConfig',
     'src.importers.apps.ImportersConfig',
     'django_extensions',

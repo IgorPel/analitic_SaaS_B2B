@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import apiClient, { importersClient } from '../api/axios';
+import { businessClient, importersClient } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { clearDataRangeCache } from '../components/dashboard/dateRange';
 import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
@@ -23,7 +23,7 @@ export default function UploadPage({type}) {
 
   const { data: profile } = useQuery({
     queryKey: ['userProfile'],
-    queryFn: () => apiClient.get('/auth/me/').then((res) => res.data),
+    queryFn: () => businessClient.get('/auth/me/').then((res) => res.data),
     enabled: !user?.stores,
   });
 

@@ -9,14 +9,7 @@ from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from .analytic_func import (
-    LTV,
-    AnalyzeSales,
-    CohortAnalyze,
-    Revenue,
-)
-from .cache_utils import get_company_cache_version
-from .models import (
+from src.business.models import (
     Category,
     Company,
     Customer,
@@ -24,6 +17,14 @@ from .models import (
     Product,
     Store,
 )
+
+from .analytic_func import (
+    LTV,
+    AnalyzeSales,
+    CohortAnalyze,
+    Revenue,
+)
+from .cache_utils import get_company_cache_version
 
 
 def upload_data(self, url, path, store=None, user=None):

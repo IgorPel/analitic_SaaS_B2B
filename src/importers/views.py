@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from src.analytics.models import Store
+from src.business.models import Store
 
 from .models import ImportIssue, ImportTask
 from .serializers import (

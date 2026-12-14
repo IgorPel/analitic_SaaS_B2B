@@ -22,7 +22,7 @@ from django.db.models import (
 )
 from django.db.models.functions import ExtractMonth, ExtractYear, TruncDay, TruncMonth
 
-from .models import Company, Customer, Order, OrderItem
+from src.business.models import Company, Customer, Order, OrderItem
 
 
 class NestedSum(Func):

@@ -10,7 +10,7 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from src.analytics.cache_utils import get_company_cache_version
-from src.analytics.models import Category, Company, Customer, Order, Product, Store
+from src.business.models import Category, Company, Customer, Order, Product, Store
 
 from .models import ImportIssue, ImportTask
 

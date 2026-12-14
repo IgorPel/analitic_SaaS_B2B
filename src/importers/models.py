@@ -2,7 +2,7 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import TimeStampedModel
 
-from src.analytics.models import Company, Store
+from src.business.models import Company, Store
 
 
 class ImportTask(TimeStampedModel):

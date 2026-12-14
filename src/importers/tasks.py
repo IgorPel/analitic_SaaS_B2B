@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from src.analytics.cache_utils import invalidate_company_cache
-from src.analytics.models import (
+from src.business.models import (
     Category,
     Company,
     Customer,

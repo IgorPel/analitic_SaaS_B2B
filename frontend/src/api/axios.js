@@ -20,6 +20,15 @@ function attachAuthInterceptor(client) {
   return client;
 }
 
+export const businessClient = attachAuthInterceptor(
+  axios.create({
+    baseURL: `${API_ORIGIN}/business`,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
+);
+
 export const analyticsClient = attachAuthInterceptor(
   axios.create({
     baseURL: `${API_ORIGIN}/analytics`,

@@ -1,5 +1,5 @@
 import { createContext, useState, useEffect, useContext } from 'react';
-import apiClient from '../api/axios';
+import { businessClient } from '../api/axios';
 
 const AuthContext = createContext(null);
 
@@ -9,7 +9,7 @@ export function AuthProvider({ children }) {
 
   const fetchUser = async () => {
     try {
-      const response = await apiClient.get('/auth/me/');
+      const response = await businessClient.get('/auth/me/');
       setUser(response.data);
     } catch (error) {
       console.error("Помилка завантаження профілю:", error);
@@ -25,7 +25,7 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const login = async (username, password) => {
-    const response = await apiClient.post('/auth/login/', { username, password });
+    const response = await businessClient.post('/auth/login/', { username, password });
     const { access, refresh } = response.data;
 
     localStorage.setItem('access_token', access);
@@ -34,7 +34,7 @@ export function AuthProvider({ children }) {
   };
 
   const register = async (userData) => {
-    await apiClient.post('/auth/register/', userData);
+    await businessClient.post('/auth/register/', userData);
     await login(userData.username, userData.password);
   };
 

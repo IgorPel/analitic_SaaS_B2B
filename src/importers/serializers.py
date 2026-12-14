@@ -10,7 +10,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import serializers
 
 from src.analytics.cache_utils import invalidate_company_cache
-from src.analytics.models import Category, Customer, Order, Product
+from src.business.models import Category, Customer, Order, Product
 
 from .models import ImportIssue, ImportTask
 

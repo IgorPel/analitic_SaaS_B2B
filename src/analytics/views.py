@@ -2,14 +2,15 @@ import hashlib
 import json
 import uuid
 
-from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db.models import Max as DjangoMax
 from django.db.models import Min as DjangoMin
-from rest_framework import generics, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from src.business.models import Order, Store
 
 from .analytic_func import (
     LTV,
@@ -21,18 +22,8 @@ from .analytic_func import (
     TopsProducts,
 )
 from .cache_utils import get_company_cache_version
-from .models import Order, Store
-from .serializers import (
-    AnalyticsSerializer,
-    RegisterSerializer,
-    UserProfileSerializer,
-)
+from .serializers import AnalyticsSerializer
 
-
-class RegisterView(generics.CreateAPIView):
-    queryset = User.objects.all()
-    permission_classes = (AllowAny,)
-    serializer_class = RegisterSerializer
 
 def fetch_with_cache(AnalyticClass: BasicAnalytics, company, prefix, **kwargs):
     version = get_company_cache_version(company.id)
@@ -244,12 +235,5 @@ class DataRangeAPIView(APIView):
             "max_date": bounds['max_date'].date().isoformat() if bounds['max_date'] else None,
         })
 
-
-class UserProfileAPIView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        serializer = UserProfileSerializer(request.user)
-        return Response(serializer.data)
 
 
