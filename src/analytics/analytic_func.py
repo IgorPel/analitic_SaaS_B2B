@@ -111,6 +111,7 @@ class BasicAnalytics(ABC):
         """Матеріалізує self._result у список словників (_listed_result) за полями _post_standart_values."""
         self._listed_result = list(self._result.values(*self._standart_post_values)) if self._result is not None else None
 
+
     def _run_methods_by_prefix(self, prefix: str):
         """Послідовно викликає методи з _pre_pipeline (якщо prefix == '_pre_') або з _post_pipeline."""
         methods = self._pre_pipeline if prefix == '_pre_' else self._post_pipeline
@@ -193,6 +194,8 @@ class BasicAnalytics(ABC):
         json = []
         for row in raw_data:
             formulated_row = {}
+
+            # Перевірка чи треба форматувати ключ серії для графіка 
             if multiple is not None:
                 key_name = multiple[1]
                 raw_graph_val = row.get(key_name) if isinstance(row, dict) else getattr(row, key_name, None)
@@ -222,7 +225,9 @@ class BasicAnalytics(ABC):
         types = {key: type(value) for key, value in self._listed_result[0].items() if value is not None}
         func, per, value = self.fill_blank['delta']['func'], self.fill_blank['delta']['per'], self.fill_blank['delta']['value']
         is_date = self.fill_blank.get('data_type') == 'date'
-        to_fill = []
+        
+        # Список значень key_field, які потрібно заповнити (залежно від методу 'AtoZ' або 'in_container')
+        to_fill = []    
 
         delta = funce[func](**{per: value}) if is_date else funce[func](value)
 
@@ -236,9 +241,14 @@ class BasicAnalytics(ABC):
             res = self._result.values(key_field).distinct()
             to_fill = list(res.values_list(key_field, flat=True))
 
-        uniques = set(self._result.values_list(unique_field, flat=True).distinct())
-        unique_data = defaultdict(list)
-        som = defaultdict(set)
+        # Унікальні значення unique_field у self._result
+        uniques = set(self._result.values_list(unique_field, flat=True).distinct())     
+        
+        # Словник {unique_value: [rows]} для сортування та заповнення пропусків
+        unique_data = defaultdict(list)                                                 
+        
+        # Словник {key_value: set(unique_values)} для відстеження наявних комбінацій (key, unique) у self._listed_result
+        som = defaultdict(set)                                                          
 
         for row in self._listed_result:
             unique_value = row[unique_field]
@@ -250,6 +260,8 @@ class BasicAnalytics(ABC):
         for u in unique_data:
             unique_data[u].sort(key=lambda r: r[key_field])
 
+
+        # Стратегії заповнення пропусків
         defaults_funcs = {
             'DefaultValue': DefaultValue,
             'DefaultValueLeft': DefaultValueLeft,
@@ -258,8 +270,12 @@ class BasicAnalytics(ABC):
 
 
         for item in to_fill:
+            # Визначаємо унікальні значення unique_field, які відсутні для поточного key_field
             not_present_uniques = uniques - som[item]
+
+
             for unique in not_present_uniques:
+                
                 new_row = {key_field: item, unique_field: unique}
                 for key, (default_func, default_value) in self.fill_blank['to_fill'].items():
                     new_row[key] = defaults_funcs[default_func](
@@ -637,10 +653,12 @@ class TopsCategories(BasicAnalytics):
     """Агрегує сумарний виторг (quantity * price_at_purchase) у розрізі назв категорій товарів."""
 
     _table : models.Model = OrderItem
-    _standart_values = ['category_name', 'total_revenue']
+    _standart_post_values = ['category_name', 'total_revenue']
     _standart_pre_values = ['product', 'quantity', 'price_at_purchase']
     _standart_order = ['-total_revenue']
     _additional_cols = ['category_name', 'total_revenue']
+
+    _graphs = None
 
     _format_map = {
         'category_name': ('category_name', lambda x: str(x)),
@@ -664,8 +682,6 @@ class TopsCategories(BasicAnalytics):
         ).annotate(
             total_revenue=Sum(F('quantity') * F('price_at_purchase'))
         )
-
-
 class CohortAnalyze(BasicAnalytics):
     """Розраховує щомісячне утримання клієнтів (Cohort Retention) відносно місяця їхнього першого замовлення."""
 
@@ -675,6 +691,7 @@ class CohortAnalyze(BasicAnalytics):
     _standart_post_values = ['cohort_month', 'delta', 'users_count']
     _standart_order = ['cohort_month', 'delta', 'users_count']
     _additional_cols = ['cohort_month', 'order_month', 'delta', 'users_count']
+    
 
     @BasicAnalytics.modificator_decorater
     def func(self, **kwards) -> QuerySet:
