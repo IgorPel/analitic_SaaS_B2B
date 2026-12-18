@@ -13,7 +13,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: mirror.gcr.io/library/postgres:15-alpine
         env:
           POSTGRES_DB: test_db
           POSTGRES_USER: test_user
@@ -27,7 +27,7 @@ jobs:
           --health-retries 5
 
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports:
           - 6379:6379
         options: >-
