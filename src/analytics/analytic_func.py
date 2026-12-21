@@ -73,7 +73,7 @@ class BasicAnalytics(ABC):
     _listed_result : List[Dict] = None      # Матеріалізований список словників із сирими даними з БД (до форматування в JSON)
     _table : models.Model = None            # Модель Django, над якою виконується аналітика
 
-    _standart_pre_values : List[str] = []   # Декларація пре-полів 
+    _standart_pre_values : List[str] = []   # Декларація пре-полів
     _standart_post_values : List[str] = []  # Декларація пост-полів
 
     _standart_order : List[str] = []        # Список стандартних полів для сортування результатів у _post_order_by
@@ -195,7 +195,7 @@ class BasicAnalytics(ABC):
         for row in raw_data:
             formulated_row = {}
 
-            # Перевірка чи треба форматувати ключ серії для графіка 
+            # Перевірка чи треба форматувати ключ серії для графіка
             if multiple is not None:
                 key_name = multiple[1]
                 raw_graph_val = row.get(key_name) if isinstance(row, dict) else getattr(row, key_name, None)
@@ -225,9 +225,9 @@ class BasicAnalytics(ABC):
         types = {key: type(value) for key, value in self._listed_result[0].items() if value is not None}
         func, per, value = self.fill_blank['delta']['func'], self.fill_blank['delta']['per'], self.fill_blank['delta']['value']
         is_date = self.fill_blank.get('data_type') == 'date'
-        
+
         # Список значень key_field, які потрібно заповнити (залежно від методу 'AtoZ' або 'in_container')
-        to_fill = []    
+        to_fill = []
 
         delta = funce[func](**{per: value}) if is_date else funce[func](value)
 
@@ -242,13 +242,13 @@ class BasicAnalytics(ABC):
             to_fill = list(res.values_list(key_field, flat=True))
 
         # Унікальні значення unique_field у self._result
-        uniques = set(self._result.values_list(unique_field, flat=True).distinct())     
-        
+        uniques = set(self._result.values_list(unique_field, flat=True).distinct())
+
         # Словник {unique_value: [rows]} для сортування та заповнення пропусків
-        unique_data = defaultdict(list)                                                 
-        
+        unique_data = defaultdict(list)
+
         # Словник {key_value: set(unique_values)} для відстеження наявних комбінацій (key, unique) у self._listed_result
-        som = defaultdict(set)                                                          
+        som = defaultdict(set)
 
         for row in self._listed_result:
             unique_value = row[unique_field]
@@ -275,7 +275,7 @@ class BasicAnalytics(ABC):
 
 
             for unique in not_present_uniques:
-                
+
                 new_row = {key_field: item, unique_field: unique}
                 for key, (default_func, default_value) in self.fill_blank['to_fill'].items():
                     new_row[key] = defaults_funcs[default_func](
@@ -691,7 +691,7 @@ class CohortAnalyze(BasicAnalytics):
     _standart_post_values = ['cohort_month', 'delta', 'users_count']
     _standart_order = ['cohort_month', 'delta', 'users_count']
     _additional_cols = ['cohort_month', 'order_month', 'delta', 'users_count']
-    
+
 
     @BasicAnalytics.modificator_decorater
     def func(self, **kwards) -> QuerySet:
