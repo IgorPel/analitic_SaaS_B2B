@@ -12,16 +12,16 @@ from rest_framework.views import APIView
 
 from src.business.models import Order, Store
 
-from .analytic_func import (
+from .base import BasicAnalytics
+from .cache_utils import get_company_cache_version
+from .functions import (
     LTV,
     AnalyzeSales,
-    BasicAnalytics,
     GeneralStats,
     Revenue,
     TopsCategories,
     TopsProducts,
 )
-from .cache_utils import get_company_cache_version
 from .serializers import AnalyticsSerializer
 
 

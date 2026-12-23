@@ -8,28 +8,14 @@ from django.db import models
 from django.db.models import (
     Avg,
     Count,
-    ExpressionWrapper,
     F,
-    Func,
-    IntegerField,
     Max,
     Min,
-    OuterRef,
     QuerySet,
-    Subquery,
     Sum,
-    Window,
 )
-from django.db.models.functions import ExtractMonth, ExtractYear, TruncDay, TruncMonth
 
 from src.business.models import Company, Customer, Order, OrderItem
-
-
-class NestedSum(Func):
-    """Агрегація SUM із підтримкою використання всередині віконних функцій (Window)."""
-
-    function = 'SUM'
-    window_compatible = True
 
 
 def find_nearest_index(data, target_value, key):
@@ -52,6 +38,7 @@ def DefaultValueLeft(key_fill, data, default_value, type_value, target_key, **kw
     else:
         return type_value(default_value)
 
+
 def DefaultValueRight(key_fill, data, target_key, **kwargs):
     """Стратегія backward-fill: бере значення target_key з найближчого наступного запису (або останнього). Піднімає IndexError для порожнього data."""
     if len(data) == 0:
@@ -63,40 +50,39 @@ def DefaultValueRight(key_fill, data, target_key, **kwargs):
     else:
         return data[-1][target_key]
 
+
 class BasicAnalytics(ABC):
     """
     Базовий клас для аналітики, який надає пайплайн фільтрації,
     агрегації, постобробки та форматування результатів у JSON.
     """
 
-    _result : QuerySet = None               # QuerySet для збереження проміжних результатів запитів
-    _listed_result : List[Dict] = None      # Матеріалізований список словників із сирими даними з БД (до форматування в JSON)
-    _table : models.Model = None            # Модель Django, над якою виконується аналітика
+    _result: QuerySet = None                # QuerySet для збереження проміжних результатів запитів
+    _listed_result: List[Dict] = None       # Матеріалізований список словників із сирими даними з БД (до форматування в JSON)
+    _table: models.Model = None             # Модель Django, над якою виконується аналітика
 
-    _standart_pre_values : List[str] = []   # Декларація пре-полів
-    _standart_post_values : List[str] = []  # Декларація пост-полів
+    _standart_pre_values: List[str] = []    # Декларація пре-полів
+    _standart_post_values: List[str] = []   # Декларація пост-полів
 
-    _standart_order : List[str] = []        # Список стандартних полів для сортування результатів у _post_order_by
-    _additional_cols : List[str] = []       # Додаткові обчислювані/анотовані поля, які додаються до possible_fields() для валідації
+    _standart_order: List[str] = []         # Список стандартних полів для сортування результатів у _post_order_by
+    _additional_cols: List[str] = []        # Додаткові обчислювані/анотовані поля, які додаються до possible_fields() для валідації
 
-    _format_map : dict[str, Tuple[str, callable]] = None    # Мапа форматування {json_key: (db_key, formatter_callable)}
+    _format_map: dict[str, Tuple[str, callable]] = None  # Мапа форматування {json_key: (db_key, formatter_callable)}
 
-
-    _graphs : str = None                    # Поле, значення якого розділяють ряди (лінії/серії) та додаються як префікс "<серія>/<json_key>"
-    _x_axis : str = None                    # Поле осі X, за яким об'єднуються серії в одному об'єкті при активному graphs (без префікса)
-    _company : Company  = None              # Компанія, для якої виконується аналітика (обов'язкова для ізоляції даних)
+    _graphs: str = None                     # Поле, значення якого розділяють ряди (лінії/серії) та додаються як префікс "<серія>/<json_key>"
+    _x_axis: str = None                     # Поле осі X, за яким об'єднуються серії в одному об'єкті при активному graphs (без префікса)
+    _company: Company = None                # Компанія, для якої виконується аналітика (обов'язкова для ізоляції даних)
 
     # Фіксований порядок кроків пайплайна до та після виконання func()
-    _pre_pipeline : List[str] = ['_pre_stories', '_pre_statuses', '_pre_dates', '_pre_values', '_pre_group_and_limit']
-    _post_pipeline : List[str] = ['_post_order_by', '_post_limit', '_post_listed_result', '_post_fill_gaps']
-
+    _pre_pipeline: List[str] = ['_pre_stories', '_pre_statuses', '_pre_dates', '_pre_values', '_pre_group_and_limit']
+    _post_pipeline: List[str] = ['_post_order_by', '_post_limit', '_post_listed_result', '_post_fill_gaps']
 
     def _format_graph_key(self, value):
         """Форматує ключ серії для графіка у рядок через str(value)."""
         return str(value)
 
     def _pre_values(self):
-        """Застосовує .values(...) до QuerySet за self.fields (якщо всі поля допустимі) або за _pre_standart_values."""
+        """Застосовує .values(...) до QuerySet за self.fields (якщо всі поля допустимі) або за _standart_pre_values."""
         if self.fields:
             base_fields = self.possible_fields()
             for field in self.fields:
@@ -106,11 +92,9 @@ class BasicAnalytics(ABC):
         else:
             self._result = self._result.values(*self._standart_pre_values)
 
-
     def _post_listed_result(self):
-        """Матеріалізує self._result у список словників (_listed_result) за полями _post_standart_values."""
+        """Матеріалізує self._result у список словників (_listed_result) за полями _standart_post_values."""
         self._listed_result = list(self._result.values(*self._standart_post_values)) if self._result is not None else None
-
 
     def _run_methods_by_prefix(self, prefix: str):
         """Послідовно викликає методи з _pre_pipeline (якщо prefix == '_pre_') або з _post_pipeline."""
@@ -119,7 +103,6 @@ class BasicAnalytics(ABC):
             method = getattr(self, method_name, None)
             if callable(method):
                 method()
-
 
     def __init__(self, **kwards):
         """Ініціалізує параметри фільтрації, обмежень, групування та заповнення пропусків.
@@ -211,12 +194,10 @@ class BasicAnalytics(ABC):
             json.append(formulated_row)
         return json
 
-
     def _post_fill_gaps(self):
         """Заповнює відсутні комбінації (key, unique) у self._listed_result для методів 'AtoZ' або 'in_container' та сортує за key."""
         if not self.fill_blank or self._listed_result is None or len(self._listed_result) == 0:
             return
-
 
         key_field = self.fill_blank['key']
         unique_field = self.fill_blank['uniques']
@@ -260,7 +241,6 @@ class BasicAnalytics(ABC):
         for u in unique_data:
             unique_data[u].sort(key=lambda r: r[key_field])
 
-
         # Стратегії заповнення пропусків
         defaults_funcs = {
             'DefaultValue': DefaultValue,
@@ -268,14 +248,11 @@ class BasicAnalytics(ABC):
             'DefaultValueRight': DefaultValueRight
         }
 
-
         for item in to_fill:
             # Визначаємо унікальні значення unique_field, які відсутні для поточного key_field
             not_present_uniques = uniques - som[item]
 
-
             for unique in not_present_uniques:
-
                 new_row = {key_field: item, unique_field: unique}
                 for key, (default_func, default_value) in self.fill_blank['to_fill'].items():
                     new_row[key] = defaults_funcs[default_func](
@@ -289,9 +266,7 @@ class BasicAnalytics(ABC):
                 unique_data[unique].append(new_row)
                 unique_data[unique].sort(key=lambda r: r[key_field])
 
-
         self._listed_result.sort(key=lambda r: r[key_field])
-
 
     def modificator_decorater(func):
         """Декоратор життєвого циклу запиту: фільтрує за компанією, запускає _pre_pipeline, викликає func(), застосовує _post_pipeline і повертає self._result."""
@@ -327,7 +302,6 @@ class BasicAnalytics(ABC):
         """Абстрактний метод основної логіки аналітики: оновлює self._result, а повертає його декоратор modificator_decorater."""
         pass
 
-
     def formulating(self, format_map=None, graphs=None, x_axis=None, **kwards):
         """Формує фінальний JSON-список: при active graphs (не None і не 'No') групує серії за x_axis, інакше форматує напряму; застосовує final_limit."""
         if isinstance(graphs, str):
@@ -349,7 +323,6 @@ class BasicAnalytics(ABC):
                 x_val = row.get(x_axis) if isinstance(row, dict) else getattr(row, x_axis, None)
                 grouped_data[x_val].append(row)
 
-
             formatter_func = getattr(self, '_format_graph_key', lambda k, v: str(v))
 
             for _, rows in grouped_data.items():
@@ -366,7 +339,6 @@ class BasicAnalytics(ABC):
             final_json = final_json[:self.final_limit]
 
         return final_json
-
 
     def _pre_stories(self):
         """Фільтрує self._result за self.stores (store_id__in), якщо список магазинів передано."""
@@ -450,310 +422,3 @@ class BasicAnalytics(ABC):
     def possible_fields(cls) -> List[str]:
         """Повертає список імен полів моделі _table разом із додатковими полями _additional_cols."""
         return [f.name for f in cls._table._meta.get_fields()] + cls._additional_cols
-
-
-class Revenue(BasicAnalytics):
-    """Розраховує щоденний виторг за замовленнями (Order) через TruncDay та Sum."""
-
-    _table : models.Model = Order
-    _standart_pre_values = ['order_date', 'total_price']
-    _standart_post_values = ['days', 'revenue']
-    _standart_order = ['days']
-    _additional_cols = ['days', 'revenue']
-    _format_map = {
-        'date': ('days', lambda x: x.strftime('%Y-%m-%d')),
-        'revenue': ('revenue', lambda x: float(x))
-    }
-
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards)  -> QuerySet:
-        self._result = self._result.annotate(
-                days=TruncDay('order_date'),
-            ).values(
-                'days'
-            ).annotate(
-                revenue=models.Sum('total_price')
-            )
-
-class LTV(BasicAnalytics):
-    """Розраховує накопичувальний дохід на клієнта (Customer Lifetime Value) за допомогою віконної функції Window(Sum)."""
-
-    _table : models.Model = Order
-    _standart_pre_values = ['customer', 'total_price', 'order_date']
-    _standart_post_values = ['cumulative_revenue', 'customer', 'days', 'total_price']
-    _standart_order = ['order_date']
-    _additional_cols = ['cumulative_revenue']
-    _format_map = {
-        'date': ('days', lambda x: x.strftime('%Y-%m-%d')),
-        'cm_revenue': ('cumulative_revenue', lambda x: float(x)),
-        'revenue': ('total_price', lambda x: float(x))
-    }
-
-    _graphs = 'customer'
-    _x_axis = 'days'
-
-    __customer_cache = {}
-
-    def formulating(self, format_map=None, graphs=None, x_axis=None, **kwards):
-        """Попередньо завантажує email клієнтів одним запитом (щоб уникнути N+1) і формує JSON-відповідь."""
-        if not self._result.exists() and not self._listed_result:
-            return []
-
-        unique_customers = {row['customer'] for row in self._listed_result} if self._listed_result else {row.customer for row in self._result}
-        self.__customer_cache = {customer.id: customer.email for customer in Customer.objects.filter(id__in=unique_customers).only('email')}
-        return super().formulating(format_map=format_map, graphs=graphs, x_axis=x_axis, **kwards)
-
-    def _format_graph_key(self, key: str, value):
-        """Перетворює ID клієнта на його email із попередньо завантаженого кешу (або повертає 'Unknown'/'Unknown_Customer')."""
-        if value is None:
-            return "Unknown"
-
-
-        if key == 'customer':
-            return self.__customer_cache.get(value, "Unknown_Customer")
-
-
-        return str(value)
-
-
-    _pre_pipeline : List[str] = ['_pre_stories', '_pre_statuses', '_pre_dates', '_pre_values', '_pre_unique_dates', '_pre_group_and_limit']
-
-
-
-    def _pre_unique_dates(self):
-        """При unique_dates=True агрегує замовлення клієнта по днях у total_prices і оновлює _post_standart_values та _format_map."""
-        if self._extra_params.get('unique_dates', False):
-            self._result = self._result.annotate(
-                days=TruncDay('order_date')
-            ).values(
-                'customer', 'days'
-            ).annotate(
-                total_prices=Sum('total_price')
-            )
-            self._post_standart_values = ['cumulative_revenue', 'customer', 'days', 'total_prices']
-            self._format_map = {
-                **self._format_map,
-                'revenue': ('total_prices', lambda x: float(x))
-            }
-
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards)  -> QuerySet:
-
-        if self._extra_params.get('unique_dates', False):
-            win_expr = NestedSum(Sum('total_price'))
-            dates = 'days'
-        else:
-            win_expr = Sum('total_price')
-            dates = 'order_date'
-
-        self._result = self._result.annotate(
-                cumulative_revenue=Window(
-                    expression=win_expr,
-                    partition_by=F('customer'),
-                    order_by=F(dates).asc()
-                ),
-
-            )
-
-        if not self._extra_params.get('unique_dates', False):
-            self._result = self._result.annotate(days=TruncDay('order_date'))
-
-
-class AnalyzeSales(BasicAnalytics):
-    """Аналізує продажі позицій (OrderItem) у розрізі ціни покупки: кількість проданих одиниць і унікальних замовлень; очікує products_id у func()."""
-
-    _table : models.Model = OrderItem
-    _standart_pre_values = ['product', 'quantity', 'order', 'price_at_purchase']
-    _standart_post_values = ['price_at_purchase', 'total_units_sold']
-    _standart_order = ['-price_at_purchase']
-    _additional_cols = ['total_units_sold', 'total_orders']
-    _format_map = {
-            'price_at_purchase': ('price_at_purchase', lambda x: float(x)),
-            'units': ('total_units_sold', lambda x: float(x)),
-    }
-    _per = 'product'
-
-
-    def _pre_stories(self):
-        if self.stores:
-            self._result = self._result.filter(order__store_id__in=self.stores)
-
-    def _pre_statuses(self):
-        if self.statuses:
-            self._result = self._result.filter(order__status__in=self.statuses)
-        else:
-            self._result = self._result.filter(order__status=Order.Status.COMPLETED)
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards) -> QuerySet:
-        products = kwards.get('products_id')
-        if not products:
-            return None
-        self._result = self._result.filter(product__in=products)
-        self._result = self._result.values(
-                'price_at_purchase'
-            ).annotate(
-                total_units_sold=models.Sum('quantity'),
-                total_orders=Count('order', distinct=True)
-            )
-
-class GeneralStats(BasicAnalytics):
-    """Агрегує загальну статистику по замовленнях (Order): сумарний виторг, кількість замовлень і середній чек."""
-
-    _table : models.Model = Order
-    _standart_values = ['total_revenue', 'total_orders', 'avarage_order_price']
-    _standart_order = ['total_revenue']
-    _additional_cols = ['total_revenue', 'total_orders', 'avarage_order_price']
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards)  -> QuerySet:
-        self._result = self._result.annotate(
-                total_revenue=Sum('total_price'),
-                total_orders=Count('id'),
-                avarage_order_price=Avg('total_price')
-            )
-
-class TopsProducts(BasicAnalytics):
-    """Формує рейтинг товарів (OrderItem) за сумою продажів (quantity * price_at_purchase); за замовчуванням обмежує топ-5."""
-
-    _table : models.Model = OrderItem
-    _standart_values = ['product_name', 'total_units_sold']
-    _standart_order = ['-total_units_sold']
-    _additional_cols = ['product_name', 'total_units_sold']
-
-    def _pre_stories(self):
-        if self.stores:
-            self._result = self._result.filter(order__store_id__in=self.stores)
-
-    def _pre_statuses(self):
-        if self.statuses:
-            self._result = self._result.filter(order__status__in=self.statuses)
-        else:
-            self._result = self._result.filter(order__status=Order.Status.COMPLETED)
-
-    def _post_limit(self):
-        if self._limit:
-            self._result = self._result[:self._limit]
-        else:
-            self._result = self._result[:5]
-
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards)  -> QuerySet:
-        self._result = self._result.values(
-            'product__name'
-        ).annotate(
-            total_units_sold=Sum(F('quantity') * F('price_at_purchase'))
-        )
-
-
-class TopsCategories(BasicAnalytics):
-    """Агрегує сумарний виторг (quantity * price_at_purchase) у розрізі назв категорій товарів."""
-
-    _table : models.Model = OrderItem
-    _standart_post_values = ['category_name', 'total_revenue']
-    _standart_pre_values = ['product', 'quantity', 'price_at_purchase']
-    _standart_order = ['-total_revenue']
-    _additional_cols = ['category_name', 'total_revenue']
-
-    _graphs = None
-
-    _format_map = {
-        'category_name': ('category_name', lambda x: str(x)),
-        'total_revenue': ('total_revenue', lambda x: float(x) if x is not None else 0.0)
-    }
-
-    def _pre_stories(self):
-        if self.stores:
-            self._result = self._result.filter(order__store_id__in=self.stores)
-
-    def _pre_statuses(self):
-        if self.statuses:
-            self._result = self._result.filter(order__status__in=self.statuses)
-        else:
-            self._result = self._result.filter(order__status=Order.Status.COMPLETED)
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards)  -> QuerySet:
-        self._result = self._result.values(
-            category_name=F('product__category__name')
-        ).annotate(
-            total_revenue=Sum(F('quantity') * F('price_at_purchase'))
-        )
-class CohortAnalyze(BasicAnalytics):
-    """Розраховує щомісячне утримання клієнтів (Cohort Retention) відносно місяця їхнього першого замовлення."""
-
-    _table : models.Model = Order
-
-    _standart_pre_values = ['customer_id', 'order_date']
-    _standart_post_values = ['cohort_month', 'delta', 'users_count']
-    _standart_order = ['cohort_month', 'delta', 'users_count']
-    _additional_cols = ['cohort_month', 'order_month', 'delta', 'users_count']
-
-
-    @BasicAnalytics.modificator_decorater
-    def func(self, **kwards) -> QuerySet:
-        """Визначає місяць першого замовлення кожного клієнта, обчислює зсув delta (у місяцях) і кількість унікальних клієнтів."""
-        base_qs = self._result
-
-        first_order_subquery = base_qs.filter(
-            customer_id=OuterRef("customer_id")
-        ).order_by("order_date").values("order_date")[:1]
-
-        self._result.filter(
-            customer_id=OuterRef("customer_id")
-        ).order_by("order_date").values("order_date")[:1]
-
-        self._result = base_qs.annotate(
-            cohort_date=Subquery(first_order_subquery)
-        ).filter(
-            cohort_date__isnull=False
-        ).annotate(
-            cohort_month=TruncMonth('cohort_date'),
-            order_month=TruncMonth('order_date')
-        ).annotate(
-            delta=ExpressionWrapper(
-                (ExtractYear('order_month') - ExtractYear('cohort_month')) * 12 +
-                (ExtractMonth('order_month') - ExtractMonth('cohort_month')),
-                output_field=IntegerField()
-            )
-        ).values('cohort_month', 'delta').annotate(
-            users_count=Count('customer_id', distinct=True)
-        )
-
-    def formulating(self):
-        """Конвертує кількість користувачів за когортами й місяцями (delta) у відсотки утримання відносно нульового місяця (delta == 0)."""
-        grouped_cohorts = defaultdict(dict)
-        for row in self._result:
-            cohort_name = row['cohort_month'].strftime('%b %Y')
-            delta = row['delta']
-            count = row['users_count']
-
-            grouped_cohorts[cohort_name][delta] = count
-
-        final_json = []
-
-        for cohort, deltas in grouped_cohorts.items():
-            cohort_size = deltas.get(0, 0)
-
-            if cohort_size == 0:
-                continue
-
-            retention_rates = []
-
-            max_delta = max(deltas.keys())
-
-            for d in range(max_delta + 1):
-                users_at_delta = deltas.get(d, 0)
-                percent = round((users_at_delta / cohort_size) * 100, 1)
-                retention_rates.append(percent)
-
-            final_json.append({
-                "cohort": cohort,
-                "cohort_size": cohort_size,
-                "retention": retention_rates
-            })
-
-        return final_json

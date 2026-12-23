@@ -28,7 +28,7 @@
 - **Асинхронний імпорт CSV (`importers`).** Каталог товарів (`process_warehouse_data`) і продажі (`process_sales_data`) обробляються Celery-задачами пачками по 1000 рядків із відстеженням стану задачі через `ImportTask` (`/importers/check-status/<task_id>/`) та відображенням прогресу в UI.
 - **Журнал і інтерактивне вирішення розбіжностей (`ImportIssue`).** Під час імпорту фіксуються конфлікти (`CUSTOMER_MISMATCH`, `STATUS_MISMATCH`, `DATE_MISMATCH`) та невідомі товари (`MISSING_SKU`, автоматично створюються як чернетки). Через панель `ImportIssuesPanel` та форму `IssueResolveForm` користувач може фільтрувати проблеми, порівнювати значення з БД і CSV та атомарно виправляти їх або закривати.
 - **Конструктор дашбордів (`WidgetBuilderPage`, `DashboardPage`).** Підтримуються графіки `Line`, `Bar`, `Pie`, `Table`, вибір магазинів, гнучкі часові періоди (`latest_7_days`, `latest_30_days`, `latest_90_days`, `last_*_days`, `all_time`, `custom` на базі `/analytics/data-range/`), збереження конфігурації в `Company.dashboard_preferences` (`JSONField`) та локальне налаштування сітки/масштабу в `localStorage`.
-- **Двофазний аналітичний рушій (`BasicAnalytics`).** Спільний базовий клас у `src/analytics/analytic_func.py` із конвеєром `_pre_pipeline` → `func()` → `_post_pipeline` (динамічні фільтри, `group_and_limit`, сортування, заповнення пропусків часових рядів `fill_blank`).
+- **Двофазний аналітичний рушій (`BasicAnalytics`).** Спільний базовий клас у `src/analytics/base.py` та окремі модулі метрик у `src/analytics/functions/` із конвеєром `_pre_pipeline` → `func()` → `_post_pipeline` (динамічні фільтри, `group_and_limit`, сортування, заповнення пропусків часових рядів `fill_blank`).
 - **Дворівневе кешування з автоматичною інвалідацією.**
   - **Backend:** `RedisCache` (`redis://redis:6379/1`, TTL 15 хв) із per-company версіонуванням ключів (`src/analytics/cache_utils.py`, керується `CACHE_ENABLE`), що автоматично інвалідується після завершення імпорту або вирішення конфліктів `ImportIssue`.
   - **Frontend:** `TanStack Query v5` (`staleTime` і `gcTime` — 5 хв за `VITE_CACHE_ENABLE=True`), кеш `data-range` та автоматична інвалідація після імпорту/виправлення помилок.
@@ -167,7 +167,8 @@ analitic_SaaS_B2B/
 │   │   ├── urls.py               # /business/auth/*
 │   │   └── tests.py              # Тести auth і QuerySet-обмежень
 │   ├── analytics/                # Аналітичний рушій та налаштування дашбордів
-│   │   ├── analytic_func.py      # BasicAnalytics, Revenue, LTV, AnalyzeSales, Tops*, CohortAnalyze
+│   │   ├── base.py               # BasicAnalytics та стратегії заповнення пропусків
+│   │   ├── functions/            # Окремі модулі метрик (revenue, ltv, analyze_sales, general_stats, top_products, top_categories, cohort_analyze)
 │   │   ├── cache_utils.py        # Версіонований кеш компаній у Redis
 │   │   ├── views.py              # Аналітичні ендпоінти, dashboard-preferences, data-range
 │   │   ├── serializers.py        # AnalyticsSerializer
@@ -224,7 +225,7 @@ erDiagram
 ## Ключові інженерні рішення
 
 1. **Модульний поділ на 3 застосунки (`business` / `analytics` / `importers`).** Доменні сутності й автентифікація винесені в `src/business/`, імпорт і аудит файлів — у `src/importers/`, аналітичні обчислення — у `src/analytics/`. Перенесення таблиць у БД (`analytics_*` → `business_*`) виконано через `SeparateDatabaseAndState` і `AlterModelTable` без втрати існуючих даних.
-2. **Двофазний аналітичний конвеєр (`BasicAnalytics`).** Усі метрики успадковуються від спільного базового класу в `src/analytics/analytic_func.py`:
+2. **Двофазний аналітичний конвеєр (`BasicAnalytics`).** Усі метрики винесені в окремі файли в `src/analytics/functions/` та успадковуються від спільного базового класу в `src/analytics/base.py`:
    - `_pre_pipeline`: фільтрація за магазинами (`stores_id`), статусами замовлень та діапазоном дат.
    - `func()`: логіка конкретної метрики (наприклад, віконні функції `Window(expression=Sum(...), partition_by=...)` для накопичувального LTV).
    - `_post_pipeline`: динамічне групування (`_post_group_and_limit`), сортування та заповнення пропусків у часових рядах (`_post_fill_gaps` зі стратегіями `DefaultValue` та `DefaultValueLeft`).

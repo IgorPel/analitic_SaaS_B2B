@@ -18,13 +18,13 @@ from src.business.models import (
     Store,
 )
 
-from .analytic_func import (
+from .cache_utils import get_company_cache_version
+from .functions import (
     LTV,
     AnalyzeSales,
     CohortAnalyze,
     Revenue,
 )
-from .cache_utils import get_company_cache_version
 
 
 def upload_data(self, url, path, store=None, user=None):
