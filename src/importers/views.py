@@ -24,10 +24,16 @@ from .tasks import process_sales_data, process_warehouse_data
 
 
 class SalesDataUploadView(APIView):
+    """POST /importers/upload-sales-data/ — завантаження CSV історії продажів для асинхронної обробки."""
+
     parser_classes = (MultiPartParser, FormParser)
     permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
+        """Приймає multipart/form-data (file: .csv, store_name), створює ImportTask і запускає process_sales_data.
+
+        Відповіді: 202 Accepted із {"message", "task_id"}; 400 при помилках валідації; 403 без компанії.
+        """
         serializer = FileUploadSerializer(data=request.data)
         if serializer.is_valid():
             company = request.user.companies.first()
@@ -41,6 +47,7 @@ class SalesDataUploadView(APIView):
             store_name = serializer.validated_data['store_name']
             store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
+            # Зберігаємо тимчасовий CSV-файл на диск із UUID-префіксом для передачі у Celery-воркер
             file_name = f"{uuid.uuid4()}_{file_obj.name}"
             file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
 
@@ -50,6 +57,7 @@ class SalesDataUploadView(APIView):
                 for chunk in file_obj.chunks():
                     destination.write(chunk)
 
+            # Створюємо ImportTask до відправки задачі в чергу, щоб уникнути race condition із воркером
             task_id = str(uuid.uuid4())
             ImportTask.objects.create(
                 task_id=task_id,
@@ -72,10 +80,16 @@ class SalesDataUploadView(APIView):
 
 
 class StoreDataUploadView(APIView):
+    """POST /importers/upload-store-data/ — завантаження CSV каталогу товарів для асинхронної обробки."""
+
     parser_classes = (MultiPartParser, FormParser)
     permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
+        """Приймає multipart/form-data (file: .csv, store_name), створює ImportTask і запускає process_warehouse_data.
+
+        Відповіді: 202 Accepted із {"message", "task_id"}; 400 при помилках валідації; 403 без компанії.
+        """
         serializer = FileUploadSerializer(data=request.data)
         if serializer.is_valid():
             company = request.user.companies.first()
@@ -90,6 +104,7 @@ class StoreDataUploadView(APIView):
 
             store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
+            # Зберігаємо тимчасовий CSV-файл на диск із UUID-префіксом для передачі у Celery-воркер
             file_name = f"{uuid.uuid4()}_{file_obj.name}"
             file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
 
@@ -99,6 +114,7 @@ class StoreDataUploadView(APIView):
                 for chunk in file_obj.chunks():
                     destination.write(chunk)
 
+            # Створюємо ImportTask до відправки задачі в чергу, щоб уникнути race condition із воркером
             task_id = str(uuid.uuid4())
             ImportTask.objects.create(
                 task_id=task_id,
@@ -123,6 +139,11 @@ class StoreDataUploadView(APIView):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def check_task_status(request, task_id):
+    """GET /importers/check-status/<task_id>/ — статус і результат Celery-задачі імпорту.
+
+    Перевіряє належність задачі компанії поточного користувача (захист від IDOR).
+    Відповіді: 200 OK із {"task_id", "status", "result"}; 403 без компанії; 404 якщо задачу не знайдено.
+    """
     company = request.user.companies.first()
     if not company:
         return Response(
@@ -150,9 +171,15 @@ def check_task_status(request, task_id):
 
 
 class TaskIssuesAPIView(APIView):
+    """GET /importers/task-issues/ — згрупований за об'єктами список розбіжностей імпорту компанії."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        """Приймає query-параметри: tasks_id[], search, entity_type ('ORDER'|'PRODUCT'), issue_type, page, page_size.
+
+        Повертає лічильники, метадані фільтрів і поточну сторінку згрупованих конфліктів (200 OK).
+        """
         params = {
             'tasks_id': request.query_params.getlist('tasks_id'),
             'search': request.query_params.get('search', ''),
@@ -172,9 +199,15 @@ class TaskIssuesAPIView(APIView):
 
 
 class IssueObjectDetailAPIView(APIView):
+    """GET /importers/task-issues/object/ — детальна форма розв'язання конфліктів для конкретного об'єкта."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        """Приймає query-параметри entity_type, store_id, object_id та необов'язковий tasks_id[].
+
+        Повертає поточні значення з БД, варіанти з CSV і метадані полів для редагування (200 OK) або 404.
+        """
         company = request.user.companies.first()
         params = {
             'entity_type': request.query_params.get('entity_type'),
@@ -194,9 +227,12 @@ class IssueObjectDetailAPIView(APIView):
 
 
 class IssueDetailAPIView(APIView):
+    """GET /importers/task-issues/<issue_id>/ — перегляд окремого запису ImportIssue."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, issue_id):
+        """Повертає серіалізовані сирі дані помилки імпорту в межах компанії користувача (200 OK) або 404."""
         company = request.user.companies.first()
         try:
             issue = ImportIssue.objects.get(id=issue_id, task__company=company)
@@ -207,11 +243,17 @@ class IssueDetailAPIView(APIView):
         return Response(serializer.data)
 
 
-
 class IssueResolveAPIView(APIView):
+    """POST /importers/task-issues/resolve/ — атомарне вирішення розбіжностей імпорту."""
+
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        """Приймає JSON (issue_ids[], entity_type, object_id, store_id, необов'язково resolved_data).
+
+        Оновлює сутність у БД, видаляє вирішені ImportIssue, оновлює статус ImportTask та інвалідує кеш компанії.
+        Відповіді: 201 Created із підсумком; 400 при помилках валідації; 403 без компанії.
+        """
         company = request.user.companies.first()
         if not company:
             return Response(

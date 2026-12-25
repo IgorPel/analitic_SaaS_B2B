@@ -26,8 +26,14 @@ from .serializers import AnalyticsSerializer
 
 
 def fetch_with_cache(AnalyticClass: BasicAnalytics, company, prefix, **kwargs):
+    """Отримує результат аналітики через версіонований per-company кеш Redis (TTL 900с).
+
+    Ключ формується у вигляді analytics:<company_id>:v<version>:<prefix>:<params_hash>.
+    При промаху кешу виконує AnalyticClass.func() та AnalyticClass.formulating() і зберігає результат.
+    """
     version = get_company_cache_version(company.id)
 
+    # Стабільний хеш параметрів запиту для ключа кешу
     params_str = json.dumps(kwargs, sort_keys=True, default=str)
     params_hash = hashlib.sha256(params_str.encode("utf-8")).hexdigest()[:16]
 
@@ -37,6 +43,7 @@ def fetch_with_cache(AnalyticClass: BasicAnalytics, company, prefix, **kwargs):
     if cached_data is not None:
         return cached_data
 
+    # Cache miss: обчислюємо аналітику з БД та записуємо у кеш на 15 хвилин
     som = AnalyticClass(company=company, **kwargs)
     som.func()
     db_result = som.formulating(**kwargs)
@@ -45,11 +52,16 @@ def fetch_with_cache(AnalyticClass: BasicAnalytics, company, prefix, **kwargs):
     return db_result
 
 class AnalyzeBasic(APIView):
+    """Базовий GET-ендпоінт для аналітичних метрик із валідацією параметрів і кешуванням.
+
+    Підкласи задають атрибут _analyzing_class (нащадок BasicAnalytics).
+    """
 
     permission_classes = [IsAuthenticated]
     _analyzing_class : BasicAnalytics = None
 
     def get(self, request):
+        """Валідує query-параметри через AnalyticsSerializer, підставляє всі магазини компанії за замовчуванням і повертає {"data": ..., "message": "Result"}."""
 
         company = request.user.companies.first()
 
@@ -64,6 +76,7 @@ class AnalyzeBasic(APIView):
         serializer.is_valid(raise_exception=True)
 
         validated = dict(serializer.validated_data)
+        # Якщо stores_id не передано, обмежуємо вибірку всіма магазинами компанії (або повертаємо порожній результат)
         if not validated.get('stores_id'):
             if not company:
                 return Response({"data": [], "message": "Result"}, status=status.HTTP_200_OK)
@@ -86,23 +99,45 @@ class AnalyzeBasic(APIView):
 
 
 class RevenueChartAPIView(AnalyzeBasic):
+    """GET /analytics/revenue/ — щоденний виторг за замовленнями (клас Revenue)."""
+
     _analyzing_class = Revenue
 class LTVChartAPIView(AnalyzeBasic):
+    """GET /analytics/ltv/ — накопичувальний дохід на клієнта (клас LTV)."""
+
     _analyzing_class = LTV
 class AnalyzeSalesAPIView(AnalyzeBasic):
+    """GET /analytics/analyze-sales/ — продажі товарів у розрізі ціни покупки (клас AnalyzeSales)."""
+
     _analyzing_class = AnalyzeSales
 
 class GeneralStatsAPIView(AnalyzeBasic):
+    """GET /analytics/general-stats/ — загальна статистика замовлень (клас GeneralStats)."""
+
     _analyzing_class = GeneralStats
 class TopProducts(AnalyzeBasic):
+    """GET /analytics/top-products/ — рейтинг товарів за сумою продажів (клас TopsProducts)."""
+
     _analyzing_class = TopsProducts
 class TopCategories(AnalyzeBasic):
+    """GET /analytics/top-categories/ — рейтинг категорій за виторгом (клас TopsCategories)."""
+
     _analyzing_class = TopsCategories
 
 class DashboardPreferencesAPIView(APIView):
+    """Керування конфігурацією віджетів дашборду компанії (Company.dashboard_preferences).
+
+    Маршрути:
+    - GET /analytics/dashboard-preferences/
+    - POST /analytics/dashboard-preferences/
+    - PATCH /analytics/dashboard-preferences/
+    - DELETE /analytics/dashboard-preferences/<widget_id>/ (або ?id= / тіло {"id": ...})
+    """
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        """Повертає масив віджетів компанії (200 OK); автоматично призначає UUID віджетам без поля id та зберігає зміни."""
         company = request.user.companies.first()
         if not company:
             return Response([])
@@ -122,6 +157,7 @@ class DashboardPreferencesAPIView(APIView):
 
 
     def post(self, request):
+        """Додає новий об'єкт віджета до dashboard_preferences (автогенерація id при відсутності). Відповіді: 201, 400, 404."""
         company = request.user.companies.first()
         if not company:
             return Response(
@@ -152,6 +188,7 @@ class DashboardPreferencesAPIView(APIView):
         )
 
     def patch(self, request):
+        """Повністю замінює масив віджетів dashboard_preferences (очікує list у тілі). Відповіді: 200, 400, 404."""
         company = request.user.companies.first()
         if not company:
             return Response(
@@ -169,6 +206,7 @@ class DashboardPreferencesAPIView(APIView):
         return Response({"status": "updated", "data": company.dashboard_preferences})
 
     def delete(self, request, widget_id=None):
+        """Видаляє віджет за ID (із URL widget_id, query-параметра ?id= або тіла запиту). Відповіді: 200, 400, 404."""
         company = request.user.companies.first()
         if not company:
             return Response(
@@ -205,9 +243,15 @@ class DashboardPreferencesAPIView(APIView):
 
 
 class DataRangeAPIView(APIView):
+    """GET /analytics/data-range/ — доступний діапазон дат замовлень компанії (min_date, max_date)."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        """Приймає необов'язкові query-параметри stores_id (UUID[]) і statuses (за замовчуванням COMPLETED).
+
+        Відповіді: 200 OK із {"min_date": ISO | None, "max_date": ISO | None}; 400 при некоректному UUID магазину.
+        """
         company = request.user.companies.first()
         if not company:
             return Response({"min_date": None, "max_date": None})
