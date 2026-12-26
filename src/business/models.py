@@ -8,6 +8,11 @@ from django_extensions.db.models import TimeStampedModel
 
 
 def get_default_dashboard_preferences():
+    """Повертає 3 стандартні віджети дашборду з унікальними UUID для нової компанії.
+
+    Включає: динаміку виторгу (revenue Line), LTV (Bar із unique_dates і group_and_limit)
+    та топ категорій (top_categories Pie).
+    """
     return [
         {
             "id": str(uuid.uuid4()),
@@ -88,10 +93,12 @@ def get_default_dashboard_preferences():
 
 
 class Company(TimeStampedModel):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    name = models.CharField(max_length=100)
-    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="companies")
-    dashboard_preferences = models.JSONField(
+    """Компанія-тенант: верхній рівень ізоляції даних користувача (містить created/modified)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)      # Унікальний UUID компанії
+    name = models.CharField(max_length=100)                                          # Назва компанії
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="companies")  # Користувач-власник компанії
+    dashboard_preferences = models.JSONField(                                        # JSON-масив конфігурацій віджетів дашборду
         default=get_default_dashboard_preferences,
         blank=True,
         help_text="Зберігає конфігурацію віджетів для фронтенду"
@@ -106,14 +113,16 @@ class Company(TimeStampedModel):
 
 
 class Store(models.Model):
-    id = models.UUIDField(
+    """Магазин, що належить певній компанії та групує товари й замовлення."""
+
+    id = models.UUIDField(                                                           # Унікальний UUID магазину
         primary_key=True,
         default=uuid.uuid4,
         editable=False
     )
-    company = models.ForeignKey(Company, related_name="stores", on_delete=models.CASCADE)
-    name = models.CharField(max_length=100)
-    currency = models.CharField(max_length=3, default='USD')
+    company = models.ForeignKey(Company, related_name="stores", on_delete=models.CASCADE)  # Компанія-власник магазину
+    name = models.CharField(max_length=100)                                          # Назва магазину
+    currency = models.CharField(max_length=3, default='USD')                         # ISO-код валюти магазину
 
     class Meta:
         verbose_name = _('Store')
@@ -124,15 +133,17 @@ class Store(models.Model):
 
 
 class Category(models.Model):
-    name = models.CharField(max_length=100)
-    parent = models.ForeignKey(
+    """Ієрархічне дерево категорій товарів у межах компанії (вкладеність через parent)."""
+
+    name = models.CharField(max_length=100)                                          # Назва категорії
+    parent = models.ForeignKey(                                                      # Батьківська категорія (None для кореневої)
         'self',
         on_delete=models.CASCADE,
         null=True,
         blank=True,
         related_name='children'
     )
-    company = models.ForeignKey(Company, related_name="categories", on_delete=models.CASCADE)
+    company = models.ForeignKey(Company, related_name="categories", on_delete=models.CASCADE)  # Компанія, якій належить дерево категорій
 
     class Meta:
         verbose_name = _('Category')
@@ -143,11 +154,13 @@ class Category(models.Model):
 
 
 class Product(models.Model):
-    name = models.CharField(max_length=100)
-    sku = models.CharField(max_length=100, db_index=True)
-    category = models.ManyToManyField(Category, related_name="products")
-    store = models.ForeignKey(Store, related_name="products", on_delete=models.CASCADE)
-    current_price = models.DecimalField(max_digits=12, decimal_places=2)
+    """Товар каталогу (SKU) у межах магазину з підтримкою кількох категорій (M2M)."""
+
+    name = models.CharField(max_length=100)                                          # Назва товару
+    sku = models.CharField(max_length=100, db_index=True)                            # Артикул товару (індексований для швидкого пошуку при імпорті)
+    category = models.ManyToManyField(Category, related_name="products")             # Категорії, до яких відноситься товар
+    store = models.ForeignKey(Store, related_name="products", on_delete=models.CASCADE)  # Магазин, у якому продається товар
+    current_price = models.DecimalField(max_digits=12, decimal_places=2)             # Поточна ціна товару
 
     class Meta:
         verbose_name = _('Product')
@@ -158,8 +171,10 @@ class Product(models.Model):
 
 
 class Customer(TimeStampedModel):
-    email = models.EmailField()
-    company = models.ForeignKey(Company, related_name="customers", on_delete=models.CASCADE)
+    """Кінцевий покупець, ізольований у межах компанії (містить created/modified)."""
+
+    email = models.EmailField()                                                      # Email-адреса клієнта
+    company = models.ForeignKey(Company, related_name="customers", on_delete=models.CASCADE)  # Компанія, у якій зроблені замовлення
 
     class Meta:
         verbose_name = _('Customer')
@@ -170,7 +185,10 @@ class Customer(TimeStampedModel):
 
 
 class OrderQuerySet(models.QuerySet):
+    """Кастомний QuerySet для замовлень із фільтрацією за періодом."""
+
     def within_dates(self, start_date=None, end_date=None):
+        """Фільтрує замовлення за order_date; якщо end_date не вказано, бере поточний час (timezone.now())."""
         if end_date is None:
             end_date = timezone.now()
 
@@ -183,18 +201,22 @@ class OrderQuerySet(models.QuerySet):
 
 
 class Order(TimeStampedModel):
-    order_id = models.CharField(max_length=255, db_index=True)
-    customer = models.ForeignKey(Customer, related_name="orders", on_delete=models.CASCADE)
-    store = models.ForeignKey(Store, related_name="orders", on_delete=models.CASCADE)
-    total_price = models.DecimalField(max_digits=12, decimal_places=2)
-    order_date = models.DateTimeField()
+    """Замовлення магазину з унікальністю (store, order_id) і менеджером OrderQuerySet."""
+
+    order_id = models.CharField(max_length=255, db_index=True)                       # Зовнішній ідентифікатор замовлення (унікальний у межах магазину)
+    customer = models.ForeignKey(Customer, related_name="orders", on_delete=models.CASCADE)  # Покупець, який оформив замовлення
+    store = models.ForeignKey(Store, related_name="orders", on_delete=models.CASCADE)        # Магазин, у якому здійснено замовлення
+    total_price = models.DecimalField(max_digits=12, decimal_places=2)               # Загальна сума замовлення
+    order_date = models.DateTimeField()                                              # Дата та час оформлення замовлення
 
     class Status(models.TextChoices):
-        COMPLETED = 'CM', _('Completed')
-        CANCELED = 'CN', _("Canceled")
-        RETURNED = 'RT', _("Returned")
+        """Допустимі статуси замовлення."""
 
-    status = models.CharField(
+        COMPLETED = 'CM', _('Completed')                                             # Завершене замовлення
+        CANCELED = 'CN', _("Canceled")                                               # Скасоване замовлення
+        RETURNED = 'RT', _("Returned")                                               # Повернене замовлення
+
+    status = models.CharField(                                                       # Поточний статус замовлення
         max_length=2,
         choices=Status.choices,
         default=Status.COMPLETED
@@ -217,7 +239,10 @@ class Order(TimeStampedModel):
 
 
 class OrderItemQuerySet(models.QuerySet):
+    """Кастомний QuerySet для позицій замовлень із фільтрацією за датою замовлення."""
+
     def within_dates(self, start_date=None, end_date=None):
+        """Фільтрує позиції за order__order_date; якщо end_date не вказано, бере поточний час (timezone.now())."""
         if end_date is None:
             end_date = timezone.now()
 
@@ -230,10 +255,12 @@ class OrderItemQuerySet(models.QuerySet):
 
 
 class OrderItem(models.Model):
-    product = models.ForeignKey(Product, related_name="order_items", on_delete=models.PROTECT)
-    order = models.ForeignKey(Order, related_name="items", on_delete=models.CASCADE)
-    quantity = models.PositiveIntegerField()
-    price_at_purchase = models.DecimalField(max_digits=12, decimal_places=2)
+    """Позиція замовлення; захищає пов'язаний товар від видалення через on_delete=PROTECT."""
+
+    product = models.ForeignKey(Product, related_name="order_items", on_delete=models.PROTECT)  # Товар позиції (заборонено видаляти при наявних продажах)
+    order = models.ForeignKey(Order, related_name="items", on_delete=models.CASCADE)            # Батьківське замовлення
+    quantity = models.PositiveIntegerField()                                                    # Кількість проданих одиниць
+    price_at_purchase = models.DecimalField(max_digits=12, decimal_places=2)                    # Ціна за одиницю на момент покупки
 
     objects = OrderItemQuerySet.as_manager()
 

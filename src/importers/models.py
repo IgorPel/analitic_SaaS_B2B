@@ -6,22 +6,28 @@ from src.business.models import Company, Store
 
 
 class ImportTask(TimeStampedModel):
-    company = models.ForeignKey(Company, related_name="import_tasks", on_delete=models.CASCADE)
-    store = models.ForeignKey(Store, related_name="import_tasks", on_delete=models.CASCADE)
-    task_id = models.CharField(max_length=255, unique=True)
-    total_rows = models.PositiveIntegerField(null=True, blank=True)
-    file_name = models.CharField(max_length=255, blank=True)
-    class Status(models.TextChoices):
-        PROCESSING = 'PR', _('Processing')
-        SUCCESS = 'SU', _("Success")
-        COMPLETED_WITH_WARNINGS = 'RT', _("Completed with Warnings")
-        FAILED = 'FA', _("Failed")
+    """Запис однієї фонової Celery-задачі імпорту CSV у межах компанії та магазину."""
 
-    status = models.CharField(
+    company = models.ForeignKey(Company, related_name="import_tasks", on_delete=models.CASCADE)  # Компанія-власник імпорту
+    store = models.ForeignKey(Store, related_name="import_tasks", on_delete=models.CASCADE)      # Цільовий магазин імпорту
+    task_id = models.CharField(max_length=255, unique=True)                                      # Унікальний ID задачі Celery (створюється до apply_async)
+    total_rows = models.PositiveIntegerField(null=True, blank=True)                              # Загальна кількість рядків даних у CSV (без заголовка)
+    file_name = models.CharField(max_length=255, blank=True)                                     # Оригінальна назва завантаженого файлу
+
+    class Status(models.TextChoices):
+        """Життєвий цикл задачі імпорту."""
+
+        PROCESSING = 'PR', _('Processing')                                                       # Задача виконується
+        SUCCESS = 'SU', _("Success")                                                             # Успішно завершено без проблем (або всі розбіжності вирішено)
+        COMPLETED_WITH_WARNINGS = 'RT', _("Completed with Warnings")                             # Завершено з виявленими ImportIssue
+        FAILED = 'FA', _("Failed")                                                               # Завершено з помилкою або порожній файл
+
+    status = models.CharField(                                                                   # Поточний статус задачі
         max_length=2,
         choices=Status.choices,
         default=Status.PROCESSING
     )
+
     class Meta:
         verbose_name = _('ImportTask')
         verbose_name_plural = _('ImportTasks')
@@ -32,12 +38,15 @@ class ImportTask(TimeStampedModel):
     def __repr__(self):
         return f"Task: [{self.task_id}] Company: [{self.company.name}]\nRow: {self.total_rows}\n"
 
+
 class ImportIssue(TimeStampedModel):
-    task = models.ForeignKey(ImportTask, related_name="import_issues", on_delete=models.CASCADE)
-    type = models.CharField(max_length=50)
-    object_id = models.CharField(max_length=255, blank=True)
-    row_number = models.PositiveIntegerField(null=True, blank=True)
-    raw_data = models.JSONField(null=True, blank=True)
+    """Окрема розбіжність або товар-чернетка, зафіксовані під час парсингу рядка CSV."""
+
+    task = models.ForeignKey(ImportTask, related_name="import_issues", on_delete=models.CASCADE)  # Задача імпорту, у якій знайдено проблему
+    type = models.CharField(max_length=50)                                                        # Код типу проблеми (CUSTOMER_MISMATCH, STATUS_MISMATCH, DATE_MISMATCH, MISSING_SKU)
+    object_id = models.CharField(max_length=255, blank=True)                                      # Ідентифікатор сутності з файлу (order_id або sku)
+    row_number = models.PositiveIntegerField(null=True, blank=True)                               # Номер рядка у CSV-файлі
+    raw_data = models.JSONField(null=True, blank=True)                                            # Сирий рядок CSV для порівняння при вирішенні конфлікту
 
     class Meta:
         verbose_name = _('ImportIssue')
@@ -47,6 +56,7 @@ class ImportIssue(TimeStampedModel):
         return f"Line: {self.row_number} type: [{self.type}]\nDescription:\n{self.__description()}"
 
     def __description(self):
+        """Формує текстовий опис проблеми за її типом (CUSTOMER_MISMATCH, STATUS_MISMATCH, DATE_MISMATCH, MISSING_SKU)."""
         match self.type:
             case 'CUSTOMER_MISMATCH':
                 return f'Order {self.object_id} have more than one customer email.'
