@@ -42,6 +42,7 @@
 | Backend | Python 3.11, Django 5.2, Django REST Framework 3.18, `djangorestframework-simplejwt`, `django-cors-headers`, `django-extensions` |
 | База даних | PostgreSQL 15 (`psycopg[binary]`, віконні функції та ORM-агрегації) |
 | Черги та кеш | Celery 5.7, Redis 7 (`DB 0` — брокер і результати Celery, `DB 1` — Django cache) |
+| Сховище файлів | Azure Blob Storage (`django-storages[azure]`, `azure-storage-blob`) із локальним fallback для тестів |
 | Frontend | React 19, Vite 8, React Router 7, TanStack Query 5, Axios, Recharts 3 |
 | DevOps і якість | Docker, Docker Compose, pgAdmin 4, Ruff, ESLint, Django Debug Toolbar, GitHub Actions CI |
 
@@ -99,6 +100,10 @@ docker compose exec backend python src/manage.py migrate
 | `CACHES` | URL Redis для кешу Django | `redis://redis:6379/1` |
 | `CELERY_BROKER_URL` | Брокер Celery | `redis://redis:6379/0` |
 | `CELERY_RESULT_BACKEND` | Сховище результатів Celery | `redis://redis:6379/0` |
+| `USE_AZURE_STORAGE` | Увімкнення Azure Blob Storage замість локального диска | `True` |
+| `AZURE_ACCOUNT_NAME` | Назва Azure Storage Account | `your_azure_account_name_here` |
+| `AZURE_ACCOUNT_KEY` | Ключ доступу Azure Storage Account | `your_azure_account_key_here` |
+| `AZURE_CONTAINER` | Назва Blob-контейнера для CSV-імпорту | `name_of_your_azure_container_here` |
 | `DB`, `DB_USER`, `DB_PASSWORD`, `HOST_DB`, `PORT_DB` | Налаштування PostgreSQL | `analytics_db` / `db:5432` |
 | `PG_EMAIL`, `PG_PASSWORD` | Обліковий запис pgAdmin | `admin@example.com` |
 | `VITE_API_URL` *(frontend)* | Базовий URL бекенду для Vite | `http://localhost:8000` |
@@ -140,8 +145,10 @@ flowchart LR
     U[Користувач] --> F[React + TanStack Query]
     F -->|JWT: /business, /analytics, /importers| B[Django REST API]
     B -->|Читання/запис кешу| RC[(Redis DB 1)]
-    B -->|CSV на диск + задача| RB[(Redis DB 0)]
+    B -->|Upload CSV| AZ[(Azure Blob Storage)]
+    B -->|Постановка задачі| RB[(Redis DB 0)]
     RB --> W[Celery worker]
+    W -->|Читання/видалення CSV| AZ
     W -->|Bulk-запис + інвалідація кешу| P[(PostgreSQL)]
     W -.->|Bump version| RC
     B -->|ORM-агрегації| P
@@ -177,6 +184,7 @@ analitic_SaaS_B2B/
 │   └── importers/                # Асинхронний імпорт CSV і вирішення помилок
 │       ├── models.py             # ImportTask, ImportIssue
 │       ├── admin.py              # Адмінка задач і проблем імпорту
+│       ├── storage.py            # Хмарне сховище CSV (Azure Blob / default_storage)
 │       ├── tasks.py              # Celery-задачі process_warehouse_data та process_sales_data
 │       ├── serializers.py        # Валідація файлів, деталі конфліктів, ResolveIssueSerializer
 │       ├── views.py              # Upload API, check_task_status, task-issues CRUD/resolve
@@ -360,4 +368,4 @@ docker compose restart worker
 - **Автоматичне оновлення JWT:** додати response-інтерсептор у `frontend/src/api/axios.js`, який перехоплюватиме `401` і прозоро оновлюватиме `access_token` через `/business/auth/token/refresh/`.
 - **Керування організацією та ролями:** підтримка кількох користувачів у межах `Company` (RBAC) і CRUD-інтерфейс для магазинів, категорій та товарів.
 - **Гігієна фронтенду:** прибрати застарілий прототип `frontend/src/components/WeatherChart.jsx` та виправити наявні ESLint-попередження/помилки в `AuthContext.jsx`, `LoginPage.jsx` і `WidgetBuilderPage.jsx`.
-- **Продакшен-конфігурація:** винесення фронтенду на Nginx, запуск Django під Gunicorn, закриття зовнішніх портів БД/Redis і перенесення завантажених CSV у спільне об'єктне сховище (наприклад, S3) замість локальної файлової системи контейнера.
+- **Продакшен-конфігурація:** винесення фронтенду на Nginx, запуск Django під Gunicorn та закриття зовнішніх портів БД/Redis.

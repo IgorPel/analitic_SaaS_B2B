@@ -43,6 +43,42 @@ else:
         }
     }
 
+USE_AZURE_STORAGE = (
+    not TESTING
+    and os.environ.get("USE_AZURE_STORAGE", "False").strip().lower() in ("1", "true", "yes")
+)
+AZURE_ACCOUNT_NAME = os.environ.get("AZURE_ACCOUNT_NAME", "")
+AZURE_ACCOUNT_KEY = os.environ.get("AZURE_ACCOUNT_KEY", "")
+AZURE_CONTAINER = os.environ.get("AZURE_CONTAINER", "")
+
+if USE_AZURE_STORAGE:
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.azure_storage.AzureStorage",
+            "OPTIONS": {
+                "account_name": AZURE_ACCOUNT_NAME,
+                "account_key": AZURE_ACCOUNT_KEY,
+                "azure_container": AZURE_CONTAINER,
+                "overwrite_files": False,
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {
+                "location": MEDIA_ROOT,
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 
 INTERNAL_IPS = [
     "127.0.0.1",

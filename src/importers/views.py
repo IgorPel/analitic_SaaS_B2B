@@ -1,8 +1,6 @@
-import os
 import uuid
 
 from celery.result import AsyncResult
-from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -20,6 +18,7 @@ from .serializers import (
     IssuesSerializer,
     ResolveIssueSerializer,
 )
+from .storage import delete_import_file, save_import_file
 from .tasks import process_sales_data, process_warehouse_data
 
 
@@ -47,29 +46,26 @@ class SalesDataUploadView(APIView):
             store_name = serializer.validated_data['store_name']
             store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
-            # Зберігаємо тимчасовий CSV-файл на диск із UUID-префіксом для передачі у Celery-воркер
-            file_name = f"{uuid.uuid4()}_{file_obj.name}"
-            file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
-
-            os.makedirs(os.path.dirname(file_path), exist_ok=True)
-
-            with open(file_path, 'wb+') as destination:
-                for chunk in file_obj.chunks():
-                    destination.write(chunk)
+            # Завантажуємо CSV у налаштоване сховище (Azure Blob Storage або локальний fallback)
+            file_path = save_import_file(file_obj, company.id)
 
             # Створюємо ImportTask до відправки задачі в чергу, щоб уникнути race condition із воркером
             task_id = str(uuid.uuid4())
-            ImportTask.objects.create(
-                task_id=task_id,
-                company=company,
-                store=store,
-                file_name=file_obj.name,
-            )
-            process_sales_data.apply_async(
-                args=(file_path, str(company.id), str(store.id)),
-                kwargs={'origin_file_name': file_obj.name},
-                task_id=task_id,
-            )
+            try:
+                ImportTask.objects.create(
+                    task_id=task_id,
+                    company=company,
+                    store=store,
+                    file_name=file_obj.name,
+                )
+                process_sales_data.apply_async(
+                    args=(file_path, str(company.id), str(store.id)),
+                    kwargs={'origin_file_name': file_obj.name},
+                    task_id=task_id,
+                )
+            except Exception:
+                delete_import_file(file_path)
+                raise
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",
@@ -104,29 +100,26 @@ class StoreDataUploadView(APIView):
 
             store, _ = Store.objects.get_or_create(name=store_name, company=company)
 
-            # Зберігаємо тимчасовий CSV-файл на диск із UUID-префіксом для передачі у Celery-воркер
-            file_name = f"{uuid.uuid4()}_{file_obj.name}"
-            file_path = os.path.join(settings.MEDIA_ROOT, 'uploads', file_name)
-
-            os.makedirs(os.path.dirname(file_path), exist_ok=True)
-
-            with open(file_path, 'wb+') as destination:
-                for chunk in file_obj.chunks():
-                    destination.write(chunk)
+            # Завантажуємо CSV у налаштоване сховище (Azure Blob Storage або локальний fallback)
+            file_path = save_import_file(file_obj, company.id)
 
             # Створюємо ImportTask до відправки задачі в чергу, щоб уникнути race condition із воркером
             task_id = str(uuid.uuid4())
-            ImportTask.objects.create(
-                task_id=task_id,
-                company=company,
-                store=store,
-                file_name=file_obj.name,
-            )
-            process_warehouse_data.apply_async(
-                args=(file_path, str(store.id), str(company.id)),
-                kwargs={'origin_file_name': file_obj.name},
-                task_id=task_id,
-            )
+            try:
+                ImportTask.objects.create(
+                    task_id=task_id,
+                    company=company,
+                    store=store,
+                    file_name=file_obj.name,
+                )
+                process_warehouse_data.apply_async(
+                    args=(file_path, str(store.id), str(company.id)),
+                    kwargs={'origin_file_name': file_obj.name},
+                    task_id=task_id,
+                )
+            except Exception:
+                delete_import_file(file_path)
+                raise
 
             return Response({
                 "message": "File uploaded successfully. Processing started.",

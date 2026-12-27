@@ -11,3 +11,5 @@ django-cors-headers==4.9.0
 django-extensions==4.1
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
+django-storages[azure]>=1.14
+azure-storage-blob>=12.19

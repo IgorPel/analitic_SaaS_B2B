@@ -21,6 +21,7 @@ from src.business.models import (
 )
 
 from .models import ImportIssue, ImportTask
+from .storage import delete_import_file, open_import_file
 
 
 def _parse_order_datetime(raw_date):
@@ -83,11 +84,9 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
     m2m_links = []
     mistakes = []
     try:
-        with open(file_path, 'r', encoding='utf-8-sig') as csv_file:
+        with open_import_file(file_path) as csv_file:
             row_count = sum(1 for _ in csv_file) - 1
             if row_count <= 0:
-                if os.path.exists(file_path):
-                    os.remove(file_path)
                 import_task.status = ImportTask.Status.FAILED
                 import_task.save()
                 return {"status": "error", "message": "Файл порожній або містить лише заголовки"}
@@ -157,16 +156,13 @@ def process_warehouse_data(self, file_path, store_id, company_id, origin_file_na
         import traceback
         traceback.print_exc()
 
-        if os.path.exists(file_path):
-            os.remove(file_path)
         import_task.status = ImportTask.Status.FAILED
         import_task.save()
         return {
             "message": str(e)
         }
     finally:
-        if os.path.exists(file_path):
-            os.remove(file_path)
+        delete_import_file(file_path)
 
     if len(products_to_create) > 0:
         created_products = Product.objects.bulk_create(products_to_create)
@@ -466,23 +462,19 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
     total_issues_found = 0
 
     try:
+        with open_import_file(file_path) as csv_file:
+            row_count = sum(1 for _ in csv_file) - 1
 
-        with open(file_path, mode='r', encoding='utf-8-sig') as f:
-               row_count = sum(1 for _ in f) - 1
+            if row_count <= 0:
+                import_task.status = ImportTask.Status.FAILED
+                import_task.save()
+                return {"status": "error", "message": "Файл порожній або містить лише заголовки"}
 
-        if row_count <= 0:
-            if os.path.exists(file_path):
-                os.remove(file_path)
-            import_task.status = ImportTask.Status.FAILED
+            import_task.total_rows = row_count
             import_task.save()
-            return {"status": "error", "message": "Файл порожній або містить лише заголовки"}
 
-        import_task.total_rows = row_count
-        import_task.save()
-
-
-        with open(file_path, mode='r', encoding='utf-8-sig') as file:
-            reader = csv.DictReader(file)
+            csv_file.seek(0)
+            reader = csv.DictReader(csv_file)
 
             while True:
                 batch = list(islice(reader, 1000))
@@ -499,13 +491,13 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
 
                 try:
                     self.update_state(
-                            state='PROGRESS',
-                            meta={
-                                'processed': rows_processed,
-                                'total': row_count,
-                                'percent': int(rows_processed / row_count * 100)
-                            }
-                        )
+                        state='PROGRESS',
+                        meta={
+                            'processed': rows_processed,
+                            'total': row_count,
+                            'percent': int(rows_processed / row_count * 100)
+                        }
+                    )
                 except Exception:
                     pass
 
@@ -514,15 +506,12 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
         import traceback
         traceback.print_exc()
 
-        if os.path.exists(file_path):
-            os.remove(file_path)
-
         import_task.status = ImportTask.Status.FAILED
         import_task.save()
         return {"status": "error", "message": str(e)}
     finally:
-        if os.path.exists(file_path):
-            os.remove(file_path)
+        #delete_import_file(file_path)
+        print("NOT DELETING FILE FOR DEBUGGING PURPOSES: ", flush=True)
         if rows_processed > 0:
             invalidate_company_cache(company.id)
 

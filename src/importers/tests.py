@@ -4,15 +4,18 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
+from storages.backends.azure_storage import AzureStorage
 
 from src.analytics.cache_utils import get_company_cache_version
 from src.business.models import Category, Company, Customer, Order, Product, Store
 
 from .models import ImportIssue, ImportTask
+from .storage import delete_import_file, open_import_file, save_import_file
 
 
 def upload_data(self, url, path, store=None, user=None):
@@ -652,3 +655,77 @@ class ImportIssuesAndCacheTest(APITestCase):
 
         other_res = self.client.get(reverse('check-task-status', kwargs={'task_id': other_task.task_id}))
         self.assertEqual(other_res.status_code, 404)
+
+    def test_storage_helpers_save_open_bom_seek_and_delete(self):
+        bom_csv = SimpleUploadedFile(
+            "bom_sample.csv",
+            "\ufeffa,b\n1,2\n".encode("utf-8"),
+            content_type="text/csv",
+        )
+        stored_path = save_import_file(bom_csv, self.company.id)
+        try:
+            self.assertTrue(stored_path.startswith(f"uploads/{self.company.id}/"))
+            self.assertTrue(default_storage.exists(stored_path))
+
+            with open_import_file(stored_path) as csv_file:
+                line_count = sum(1 for _ in csv_file)
+                self.assertEqual(line_count, 2)
+                csv_file.seek(0)
+                header = csv_file.readline().strip()
+                self.assertEqual(header, "a,b")
+        finally:
+            delete_import_file(stored_path)
+
+        self.assertFalse(default_storage.exists(stored_path))
+
+    def test_upload_deletes_stored_file_after_processing(self):
+        self.client.force_authenticate(user=self.user)
+        company_prefix = f"uploads/{self.company.id}"
+        before_files = set()
+        if default_storage.exists(company_prefix):
+            _, before_names = default_storage.listdir(company_prefix)
+            before_files = set(before_names)
+
+        valid_sales = SimpleUploadedFile(
+            "cleanup_sales.csv",
+            b"order_id,customer_email,product_sku,quantity,price,order_date,status\n"
+            b"ORD-CLN-1,cln@test.com,SKU-CLN-1,1,10.00,2026-07-10,COMPLETED\n",
+            content_type="text/csv",
+        )
+        res_valid = self.client.post(
+            reverse('sales-data-upload'),
+            {'file': valid_sales, 'store_name': self.store.name},
+            format='multipart',
+        )
+        self.assertEqual(res_valid.status_code, 202, res_valid.data)
+
+        empty_catalog = SimpleUploadedFile(
+            "empty_catalog.csv",
+            b"product_sku,product_name,category_path,price\n",
+            content_type="text/csv",
+        )
+        res_empty = self.client.post(
+            reverse('store-data-upload'),
+            {'file': empty_catalog, 'store_name': self.store.name},
+            format='multipart',
+        )
+        self.assertEqual(res_empty.status_code, 202, res_empty.data)
+        empty_task = ImportTask.objects.get(task_id=res_empty.data['task_id'])
+        self.assertEqual(empty_task.status, ImportTask.Status.FAILED)
+
+        after_files = set()
+        if default_storage.exists(company_prefix):
+            _, after_names = default_storage.listdir(company_prefix)
+            after_files = set(after_names)
+        self.assertEqual(after_files, before_files)
+
+    def test_azure_storage_backend_initializes_without_network(self):
+        storage = AzureStorage(
+            account_name="testaccount",
+            account_key="dGVzdGtleQ==",
+            azure_container="csv-imports",
+            overwrite_files=False,
+        )
+        self.assertEqual(storage.account_name, "testaccount")
+        self.assertEqual(storage.azure_container, "csv-imports")
+        self.assertFalse(storage.overwrite_files)
