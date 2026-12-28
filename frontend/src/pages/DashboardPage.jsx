@@ -55,6 +55,8 @@ export default function DashboardPage() {
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
+  const [draggedWidgetId, setDraggedWidgetId] = useState(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState(null);
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -87,7 +89,7 @@ export default function DashboardPage() {
       return { previous };
     },
     onError: (err, _vars, context) => {
-      console.error('Не вдалося зберегти розмір віджета на сервері:', err);
+      console.error('Не вдалося зберегти налаштування віджетів на сервері:', err);
       if (context?.previous) queryClient.setQueryData(PREFERENCES_KEY, context.previous);
     },
     onSuccess: () => {
@@ -123,6 +125,57 @@ export default function DashboardPage() {
       String(w.id) === String(widgetId) ? { ...w, ...layoutChanges } : w
     );
     savePreferencesMutation.mutate(updatedList);
+  };
+
+  const handleReorderWidgets = (sourceId, targetId) => {
+    const fromIndex = preferences.findIndex((w) => String(w.id) === String(sourceId));
+    const toIndex = preferences.findIndex((w) => String(w.id) === String(targetId));
+    if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return;
+
+    const reordered = [...preferences];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    savePreferencesMutation.mutate(reordered);
+  };
+
+  const handleMoveWidget = (widgetId, direction) => {
+    const index = preferences.findIndex((w) => String(w.id) === String(widgetId));
+    const targetIndex = index + direction;
+    if (index === -1 || targetIndex < 0 || targetIndex >= preferences.length) return;
+
+    const reordered = [...preferences];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+    savePreferencesMutation.mutate(reordered);
+  };
+
+  const handleDragStart = (widgetId) => {
+    setDraggedWidgetId(String(widgetId));
+  };
+
+  const handleDragOver = (widgetId) => {
+    const targetKey = String(widgetId);
+    if (draggedWidgetId && targetKey !== draggedWidgetId) {
+      setDragOverWidgetId(targetKey);
+    }
+  };
+
+  const handleDragLeave = (widgetId) => {
+    const targetKey = String(widgetId);
+    setDragOverWidgetId((prev) => (prev === targetKey ? null : prev));
+  };
+
+  const handleDrop = (targetId) => {
+    if (draggedWidgetId) {
+      handleReorderWidgets(draggedWidgetId, targetId);
+    }
+    setDraggedWidgetId(null);
+    setDragOverWidgetId(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedWidgetId(null);
+    setDragOverWidgetId(null);
   };
 
   const handleBaseHeightChange = (newHeight) => {
@@ -440,6 +493,21 @@ export default function DashboardPage() {
               baseHeight={baseHeight}
               onDelete={handleDeleteWidget}
               onUpdateLayout={handleUpdateWidgetLayout}
+              canReorder={preferences.length > 1}
+              canMovePrev={index > 0}
+              canMoveNext={index < preferences.length - 1}
+              isDragging={draggedWidgetId === String(widget.id)}
+              isDragOver={
+                dragOverWidgetId === String(widget.id) &&
+                draggedWidgetId !== String(widget.id)
+              }
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onDragEnd={handleDragEnd}
+              onMovePrev={() => handleMoveWidget(widget.id, -1)}
+              onMoveNext={() => handleMoveWidget(widget.id, 1)}
             />
           ))}
         </div>

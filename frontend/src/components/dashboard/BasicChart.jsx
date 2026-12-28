@@ -15,6 +15,14 @@ export default function BasicChart({
   isFullWidth = false,
   onToggleFullWidth,
   onChangeHeight,
+  canReorder = false,
+  isReordering = false,
+  onDragStart,
+  onDragEnd,
+  canMovePrev = false,
+  canMoveNext = false,
+  onMovePrev,
+  onMoveNext,
 }) {
   const IsEmpty = !data || data.length === 0;
   const [dragHeight, setDragHeight] = useState(null);
@@ -104,16 +112,118 @@ export default function BasicChart({
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <h3 style={{ margin: 0, color: '#374151', fontSize: '1.1rem', fontWeight: 600 }}>
-            {func}
-          </h3>
-          {subtitle && (
-            <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{subtitle}</span>
+        <div
+          draggable={canReorder}
+          onDragStart={canReorder ? onDragStart : undefined}
+          onDragEnd={canReorder ? onDragEnd : undefined}
+          title={canReorder ? 'Потягніть, щоб перемістити віджет' : undefined}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            cursor: canReorder ? (isReordering ? 'grabbing' : 'grab') : 'default',
+            userSelect: canReorder ? 'none' : 'auto',
+          }}
+        >
+          {canReorder && (
+            <span
+              tabIndex={0}
+              role="button"
+              aria-label="Перемістити віджет (використовуйте стрілки для зміни порядку)"
+              onKeyDown={(e) => {
+                if ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') && canMovePrev) {
+                  e.preventDefault();
+                  onMovePrev?.();
+                } else if ((e.key === 'ArrowRight' || e.key === 'ArrowDown') && canMoveNext) {
+                  e.preventDefault();
+                  onMoveNext?.();
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                color: '#9ca3af',
+                padding: '2px',
+                borderRadius: '4px',
+                lineHeight: 0,
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="3.5" r="1.3" />
+                <circle cx="11" cy="3.5" r="1.3" />
+                <circle cx="5" cy="8" r="1.3" />
+                <circle cx="11" cy="8" r="1.3" />
+                <circle cx="5" cy="12.5" r="1.3" />
+                <circle cx="11" cy="12.5" r="1.3" />
+              </svg>
+            </span>
           )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <h3 style={{ margin: 0, color: '#374151', fontSize: '1.1rem', fontWeight: 600 }}>
+              {func}
+            </h3>
+            {subtitle && (
+              <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{subtitle}</span>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          {canReorder && (onMovePrev || onMoveNext) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: '#f3f4f6',
+                borderRadius: '6px',
+                padding: '2px',
+                marginRight: '4px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={onMovePrev}
+                disabled={!canMovePrev}
+                title="Перемістити раніше"
+                aria-label="Перемістити віджет раніше"
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: canMovePrev ? '#4b5563' : '#d1d5db',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  cursor: canMovePrev ? 'pointer' : 'not-allowed',
+                  lineHeight: 1.2,
+                  transition: 'all 0.15s',
+                }}
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                onClick={onMoveNext}
+                disabled={!canMoveNext}
+                title="Перемістити пізніше"
+                aria-label="Перемістити віджет пізніше"
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: canMoveNext ? '#4b5563' : '#d1d5db',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  cursor: canMoveNext ? 'pointer' : 'not-allowed',
+                  lineHeight: 1.2,
+                  transition: 'all 0.15s',
+                }}
+              >
+                →
+              </button>
+            </div>
+          )}
 
           {onChangeHeight && (
             <div
