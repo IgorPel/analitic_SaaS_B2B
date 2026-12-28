@@ -510,8 +510,7 @@ def process_sales_data(self, file_path, company_id, store_id, origin_file_name=N
         import_task.save()
         return {"status": "error", "message": str(e)}
     finally:
-        #delete_import_file(file_path)
-        print("NOT DELETING FILE FOR DEBUGGING PURPOSES: ", flush=True)
+        delete_import_file(file_path)
         if rows_processed > 0:
             invalidate_company_cache(company.id)
 

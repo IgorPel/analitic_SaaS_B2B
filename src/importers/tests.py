@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -136,9 +137,19 @@ class SalesUploadIntegrationTest(APITestCase):
 
 
 
-@override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
+@override_settings(
+    CELERY_TASK_ALWAYS_EAGER=True,
+    CELERY_TASK_EAGER_PROPAGATES=True,
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "importers-test-cache",
+        }
+    },
+)
 class ImportIssuesAndCacheTest(APITestCase):
     def setUp(self):
+        cache.clear()
         self.user = User.objects.create_user("issues_user", "issues@test.com", "password123")
         self.client.force_authenticate(user=self.user)
         self.company = Company.objects.create(name="Issues Co", owner=self.user)
