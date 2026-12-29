@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/axios';
 import { Link } from 'react-router-dom';
@@ -7,6 +7,10 @@ import ImportIssuesPanel from '../components/issues/ImportIssuesPanel';
 
 const STORAGE_KEY = 'dashboard_scale_settings_v1';
 const PREFERENCES_KEY = ['dashboardPreferences'];
+const AUTO_SCROLL_EDGE_PX = 120;
+const AUTO_SCROLL_EDGE_X_PX = 90;
+const AUTO_SCROLL_MIN_SPEED = 4;
+const AUTO_SCROLL_MAX_SPEED = 22;
 
 async function fetchPreferences() {
   try {
@@ -57,6 +61,7 @@ export default function DashboardPage() {
   );
   const [draggedWidgetId, setDraggedWidgetId] = useState(null);
   const [dragOverWidgetId, setDragOverWidgetId] = useState(null);
+  const scrollVelocityRef = useRef({ vx: 0, vy: 0 });
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -74,6 +79,76 @@ export default function DashboardPage() {
       console.error('Помилка збереження налаштувань масштабу:', e);
     }
   }, [gridMode, zoom, baseHeight]);
+
+  useEffect(() => {
+    if (!draggedWidgetId) return undefined;
+
+    const computeSpeed = (coord, maxCoord, edgeSize) => {
+      if (coord < edgeSize) {
+        const ratio = Math.min(1, (edgeSize - coord) / edgeSize);
+        return -Math.ceil(
+          AUTO_SCROLL_MIN_SPEED + (AUTO_SCROLL_MAX_SPEED - AUTO_SCROLL_MIN_SPEED) * ratio * ratio
+        );
+      }
+      if (coord > maxCoord - edgeSize) {
+        const ratio = Math.min(1, (coord - (maxCoord - edgeSize)) / edgeSize);
+        return Math.ceil(
+          AUTO_SCROLL_MIN_SPEED + (AUTO_SCROLL_MAX_SPEED - AUTO_SCROLL_MIN_SPEED) * ratio * ratio
+        );
+      }
+      return 0;
+    };
+
+    const updateVelocity = (clientX, clientY) => {
+      scrollVelocityRef.current = {
+        vx: computeSpeed(clientX, window.innerWidth, AUTO_SCROLL_EDGE_X_PX),
+        vy: computeSpeed(clientY, window.innerHeight, AUTO_SCROLL_EDGE_PX),
+      };
+    };
+
+    const resetVelocity = () => {
+      scrollVelocityRef.current = { vx: 0, vy: 0 };
+    };
+
+    const onWindowDragOver = (e) => {
+      e.preventDefault();
+      updateVelocity(e.clientX, e.clientY);
+    };
+
+    const onWindowDrag = (e) => {
+      if (e.clientX === 0 && e.clientY === 0) return;
+      updateVelocity(e.clientX, e.clientY);
+    };
+
+    const onWindowDrop = (e) => {
+      e.preventDefault();
+      resetVelocity();
+    };
+
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drag', onWindowDrag);
+    window.addEventListener('drop', onWindowDrop);
+    window.addEventListener('dragend', resetVelocity);
+
+    let rafId;
+    const step = () => {
+      const { vx, vy } = scrollVelocityRef.current;
+      if (vx !== 0 || vy !== 0) {
+        window.scrollBy(vx, vy);
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resetVelocity();
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drag', onWindowDrag);
+      window.removeEventListener('drop', onWindowDrop);
+      window.removeEventListener('dragend', resetVelocity);
+    };
+  }, [draggedWidgetId]);
 
   const { data: preferences = [], isLoading: isPrefsLoading } = useQuery({
     queryKey: PREFERENCES_KEY,
