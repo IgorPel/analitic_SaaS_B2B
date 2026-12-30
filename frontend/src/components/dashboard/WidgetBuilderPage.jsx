@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../../api/axios';
 import BasicChart from './BasicChart';
+import PreviewDataEditor from './PreviewDataEditor';
 import { DATE_RANGE_OPTIONS } from './dateRange';
 
 const WIDGET_TEMPLATES = {
@@ -119,6 +120,13 @@ const TEMPLATE_DATA = {
     { date: '2026-09-06', revenue: 300, cm_revenue: 550, customer: 'test3@gmail.com' },
     { date: '2026-09-08', revenue: 25, cm_revenue: 575, customer: 'test3@gmail.com' }
   ],
+  top_products: [
+    { product__name: 'Ноутбук Pro 15', quantity_sum: 42 },
+    { product__name: 'Смартфон Air X', quantity_sum: 68 },
+    { product__name: 'Навушники Wave', quantity_sum: 95 },
+    { product__name: 'Клавіатура Slim', quantity_sum: 31 },
+    { product__name: 'Монітор 27"', quantity_sum: 24 }
+  ],
   top_categories: [
     { date: '2026-09-01', revenue: 100 },
     { date: '2026-09-02', revenue: 150 },
@@ -200,11 +208,33 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
   const [deltaValue, setDeltaValue] = useState(1);
 
   const [toFillConfig, setToFillConfig] = useState({});
+  const [previewDataByMetric, setPreviewDataByMetric] = useState(() => (
+    JSON.parse(JSON.stringify(TEMPLATE_DATA))
+  ));
 
   const template = WIDGET_TEMPLATES[metric];
 
-  const remainingCols = Object.keys(template.cols).filter(
-    (key) => key !== FillBlank_KEY && key !== FillBlank_UNIQUES
+  const currentPreviewRows = useMemo(
+    () => previewDataByMetric[metric] || [],
+    [previewDataByMetric, metric]
+  );
+
+  const handlePreviewDataChange = (nextRows) => {
+    setPreviewDataByMetric((prev) => ({ ...prev, [metric]: nextRows }));
+  };
+
+  const handleResetPreviewData = () => {
+    setPreviewDataByMetric((prev) => ({
+      ...prev,
+      [metric]: JSON.parse(JSON.stringify(TEMPLATE_DATA[metric] || []))
+    }));
+  };
+
+  const remainingCols = useMemo(
+    () => Object.keys(template.cols).filter(
+      (key) => key !== FillBlank_KEY && key !== FillBlank_UNIQUES
+    ),
+    [template.cols, FillBlank_KEY, FillBlank_UNIQUES]
   );
 
   const syncedXAxidx = {};
@@ -417,7 +447,7 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
   };
 
   const processedPreviewData = useMemo(() => {
-    let result = JSON.parse(JSON.stringify(TEMPLATE_DATA[metric] || []));
+    let result = JSON.parse(JSON.stringify(currentPreviewRows));
     if (!result.length) return [];
 
     if (dateRange === 'custom' && customStartDate && customEndDate) {
@@ -496,18 +526,22 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
       if (colType === 'date' && effectiveStart && effectiveEnd) {
         let curr = new Date(effectiveStart);
         const end = new Date(effectiveEnd);
-        const stepDays = Number(deltaValue) || 1;
-        while (curr <= end) {
-          steps.push(curr.toISOString().split('T')[0]);
-          curr.setDate(curr.getDate() + stepDays);
+        const stepDays = Math.max(1, Number(deltaValue) || 1);
+        if (!Number.isNaN(curr.getTime()) && !Number.isNaN(end.getTime())) {
+          while (curr <= end && steps.length < 1000) {
+            steps.push(curr.toISOString().split('T')[0]);
+            curr.setDate(curr.getDate() + stepDays);
+          }
         }
       } else if (colType === 'number' && effectiveStart !== undefined && effectiveEnd !== undefined) {
         let curr = Number(effectiveStart);
         const end = Number(effectiveEnd);
-        const step = Number(deltaValue) || 1;
-        while (curr <= end) {
-          steps.push(curr);
-          curr += step;
+        const step = Math.max(1, Number(deltaValue) || 1);
+        if (Number.isFinite(curr) && Number.isFinite(end)) {
+          while (curr <= end && steps.length < 1000) {
+            steps.push(curr);
+            curr += step;
+          }
         }
       }
 
@@ -577,7 +611,8 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
 
     return result;
   }, [
-    metric, dateRange, customStartDate, customEndDate, uniqueDates,
+    currentPreviewRows, remainingCols, template.cols, template.multiple,
+    dateRange, customStartDate, customEndDate, uniqueDates,
     useGroupLimit, groupConfig, orderBy, limit,
     useFillBlank, FillBlank_KEY, FillBlank_UNIQUES, fillBlankMethod, fillBlankStart, fillBlankEnd, deltaValue, toFillConfig,
     xAxis, graphs
@@ -1118,6 +1153,13 @@ export default function WidgetBuilderPage({ onSaveWidget }) {
           <BasicChart
             data={processedPreviewData}
             chart={currentChartConfig}
+          />
+          <PreviewDataEditor
+            key={metric}
+            template={template}
+            rows={currentPreviewRows}
+            onChange={handlePreviewDataChange}
+            onReset={handleResetPreviewData}
           />
         </div>
       </div>
