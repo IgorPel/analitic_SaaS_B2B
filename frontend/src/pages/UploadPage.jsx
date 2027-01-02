@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { businessClient, importersClient } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,7 @@ export default function UploadPage({type}) {
   const queryClient = useQueryClient();
 
   const [file, setFile] = useState(null);
+  const fileInputRef = useRef(null);
   const [store, setStore] = useState(null);
   const [taskId, setTaskId] = useState(null);
 
@@ -84,13 +85,19 @@ export default function UploadPage({type}) {
         'Помилка обробки файлу на сервері'
       : uploadError;
 
-  const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
-      setTaskId(null);
-      setStatus('IDLE');
-      setUploadError('');
+  const clearFileInput = () => {
+    setFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
+  };
+
+  const handleFileChange = (e) => {
+    const selectedFile = e.target.files?.[0] ?? null;
+    setFile(selectedFile);
+    setTaskId(null);
+    setStatus('IDLE');
+    setUploadError('');
   };
 
   const handleUpload = async () => {
@@ -109,6 +116,7 @@ export default function UploadPage({type}) {
       });
 
       if (response.data.task_id) {
+        clearFileInput();
         setTaskId(response.data.task_id);
         setStatus('PROCESSING');
       }
@@ -160,6 +168,7 @@ export default function UploadPage({type}) {
           Оберіть CSV файл:
         </label>
         <input
+          ref={fileInputRef}
           type="file"
           accept=".csv"
           onChange={handleFileChange}

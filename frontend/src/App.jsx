@@ -3,7 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Link, Navigate } from 'react-ro
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 import DashboardPage from './pages/DashboardPage';
-import UploadPage from './pages/UploadPage';
+import UploadWarehousePage from './pages/UploadWarehousePage';
+import UploadSalesPage from './pages/UploadSalesPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import TestChart from './components/WeatherChart';
@@ -88,11 +89,11 @@ function AppContent() {
             } />
 
             <Route path="/upload/warehouse" element={
-              isAuthenticated ? <UploadPage key="catalog" type="catalog" /> : <Navigate to="/login" replace />
+              isAuthenticated ? <UploadWarehousePage /> : <Navigate to="/login" replace />
             } />
 
             <Route path="/upload/sales" element={
-              isAuthenticated ? <UploadPage key="sales" type="sales" /> : <Navigate to="/login" replace />
+              isAuthenticated ? <UploadSalesPage /> : <Navigate to="/login" replace />
             } />
 
             <Route path="*" element={
